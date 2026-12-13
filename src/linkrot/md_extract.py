@@ -11,7 +11,11 @@ _REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<([^<>]*)>
 # The lookbehind keeps `[t](<http://x>)` from being reported twice.
 _AUTOLINK = re.compile(r"(?<!\()<(https?://[^\s<>]+)>")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
-_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# Fences nested in blockquotes and list items are common in READMEs, so any
+# run of indentation, `>` and one list marker may precede the fence.
+_FENCE_OPEN = re.compile(r"^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$")
+# Lines that start a container block; a following `---` is a rule, not a setext underline.
+_NOT_PARAGRAPH_START = re.compile(r"^(?:[-*+](?:[ \t]|$)|\d+[.)](?:[ \t]|$)|[|>])")
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 _ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 _SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
@@ -49,7 +53,7 @@ def _unique_slug(slug: str, taken: set[str], counts: dict[str, int]) -> str:
 
 
 def _closes_fence(line: str, opener: str) -> bool:
-    stripped = line.strip()
+    stripped = line.lstrip(" \t>").rstrip()
     return len(stripped) >= len(opener) and set(stripped) == {opener[0]}
 
 
@@ -96,10 +100,13 @@ def extract_markdown(path: Path, text: str) -> Document:
         if definition:
             _add_link(document, definition.group(1) or definition.group(2), line_number)
         else:
-            for match in _INLINE_LINK.finditer(line):
-                _add_link(document, match.group(1) or match.group(2), line_number)
-            for match in _AUTOLINK.finditer(line):
-                _add_link(document, match.group(1), line_number)
+            matches = [
+                (match.start(), match.group(1) or match.group(2))
+                for match in _INLINE_LINK.finditer(line)
+            ]
+            matches += [(match.start(), match.group(1)) for match in _AUTOLINK.finditer(line)]
+            for _, target in sorted(matches):
+                _add_link(document, target, line_number)
 
         # A line that already was or closed a heading cannot be setext heading text.
         previous_line = "" if heading_text is not None else raw_line
@@ -111,8 +118,9 @@ def _heading_text(line: str, previous_line: str) -> str | None:
     atx = _ATX_HEADING.match(line)
     if atx:
         return atx.group(1) or ""
-    if previous_line.strip() and _SETEXT_UNDERLINE.match(line):
-        return previous_line.strip()
+    paragraph = previous_line.strip()
+    if paragraph and not _NOT_PARAGRAPH_START.match(paragraph) and _SETEXT_UNDERLINE.match(line):
+        return paragraph
     return None
 
 

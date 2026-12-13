@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from linkrot.md_extract import extract_markdown, github_slug
+from linkrot.md_extract import extract_markdown
 from linkrot.resolver import MISSING_HEADING
 from tests.helpers import check, write_site
 
@@ -53,11 +53,3 @@ def test_missing_heading_reported_for_unicode_heading_typo(tmp_path):
 def test_percent_encoded_fragment_matches_unicode_heading(tmp_path):
     write_site(tmp_path, {"index.md": "[ok](#caf%C3%A9-menu)\n\n## Café Menu\n"})
     assert check(tmp_path).findings == []
-
-
-@pytest.mark.parametrize(
-    ("heading", "slug"),
-    [("", ""), ("!!!", ""), ("  spaced   out  ", "spaced---out"), ("A_b-C", "a_b-c")],
-)
-def test_slug_boundaries(heading, slug):
-    assert github_slug(heading) == slug

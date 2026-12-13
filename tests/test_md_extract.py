@@ -26,6 +26,10 @@ PAGE = Path("page.md")
         ("Use `<div>` tags", "use-div-tags"),
         ("Plain <em>html</em> inside", "plain-html-inside"),
         ("  padded  ", "padded"),
+        ("", ""),
+        ("!!!", ""),
+        ("  spaced   out  ", "spaced---out"),
+        ("A_b-C", "a_b-c"),
     ],
 )
 def test_github_slug_table(heading, slug):
@@ -103,8 +107,8 @@ def test_reference_definitions_are_reported_once_at_their_line():
 def test_autolinks_are_reported_without_double_counting_angle_inline_links():
     text = "Visit <https://example.com/a> or [x](<https://example.org/b>) <not a link>\n"
     assert extract_markdown(PAGE, text).links == [
-        Link("https://example.org/b", 1),
         Link("https://example.com/a", 1),
+        Link("https://example.org/b", 1),
     ]
 
 
@@ -146,3 +150,25 @@ def test_inline_code_is_skipped_but_surrounding_links_are_not():
 
 def test_document_keeps_its_path():
     assert extract_markdown(PAGE, "").path == PAGE
+
+
+def test_fence_inside_list_item_and_blockquote_is_skipped():
+    text = (
+        "- item\n"
+        "  ```sh\n"
+        "  [a](skipped.md)\n"
+        "  ```\n"
+        "> ```\n"
+        "> [b](skipped.md)\n"
+        "> ```\n"
+        "1. ~~~\n"
+        "   [c](skipped.md)\n"
+        "   ~~~\n"
+        "[d](kept.md)\n"
+    )
+    assert extract_markdown(PAGE, text).links == [Link("kept.md", 11)]
+
+
+@pytest.mark.parametrize("previous", ["- item", "* item", "1. item", "| a | b |", "> quote"])
+def test_rule_after_list_table_or_quote_line_is_not_a_setext_heading(previous):
+    assert extract_markdown(PAGE, f"{previous}\n---\n").anchors == set()

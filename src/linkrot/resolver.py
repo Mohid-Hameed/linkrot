@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from linkrot.model import Document, Finding
+from linkrot.scanner import MARKDOWN_SUFFIXES
 
 BROKEN_LINK = "broken link"
 BROKEN_ANCHOR = "broken anchor"
@@ -92,7 +93,7 @@ def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
             if fragment not in target_document.anchors:
                 finding_kind = (
                     MISSING_HEADING
-                    if target_document.path.suffix.lower() == ".md"
+                    if target_document.path.suffix.lower() in MARKDOWN_SUFFIXES
                     else BROKEN_ANCHOR
                 )
                 resolution.findings.append(

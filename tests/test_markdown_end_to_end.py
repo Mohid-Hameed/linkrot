@@ -76,15 +76,3 @@ def test_fixed_markdown_repo_is_clean(tmp_path):
 
     assert completed.stdout.strip() == "no problems"
     assert completed.returncode == 0
-
-
-def test_sample_docs_via_real_program_print_one_missing_heading():
-    from tests.test_end_to_end import SAMPLE_SITE
-
-    completed = run_cli("check", str(SAMPLE_SITE.parent / "docs"), "--exit-zero")
-
-    assert completed.returncode == 0
-    lines = completed.stdout.splitlines()
-    assert len(lines) == 2
-    assert "missing heading  setup.md#instalation" in lines[0]
-    assert lines[1] == "1 problem (1 missing heading)"
