@@ -4,10 +4,10 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from http.client import HTTPException
+from http.client import HTTPException, InvalidURL
 from urllib.parse import urlsplit
 
-from linkrot.model import Document, Finding
+from linkrot.model import Document, Finding, Link
 
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
@@ -30,14 +30,22 @@ class UrlCheck:
         return self.error is None and self.status is not None and self.status < 300
 
 
-class _LimitedRedirects(urllib.request.HTTPRedirectHandler):
-    # urllib's defaults (10 hops, 4 repeats) do not match the documented limit of 5.
-    max_redirections = MAX_REDIRECTS
-    max_repeats = MAX_REDIRECTS
-
-
 class _RedirectLimitExceeded(Exception):
     pass
+
+
+class _LimitedRedirects(urllib.request.HTTPRedirectHandler):
+    # urllib's built-in limits (10 hops, 4 repeats, reported as a 3xx HTTPError) do not
+    # match the documented limit of 5, so the hops are counted here instead.
+    max_redirections = max_repeats = 2**31
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        hops = sum(getattr(req, "redirect_dict", {}).values())
+        if hops >= MAX_REDIRECTS:
+            raise _RedirectLimitExceeded
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 def _request_status(url: str, method: str, timeout: float) -> int:
@@ -48,10 +56,6 @@ def _request_status(url: str, method: str, timeout: float) -> int:
             return response.status
     except urllib.error.HTTPError as error:
         error.close()
-        # urllib reports an exceeded hop limit as a 3xx HTTPError with this message;
-        # other 3xx errors (missing Location, 300, 304) carry their own status.
-        if 300 <= error.code < 400 and "infinite loop" in str(error.msg):
-            raise _RedirectLimitExceeded from error
         return error.code
 
 
@@ -72,7 +76,9 @@ def _is_transient(error: Exception) -> bool:
     if isinstance(error, urllib.error.URLError):
         # URLError("no host given") and similar carry a text reason and can never succeed.
         return isinstance(error.reason, OSError)
-    return isinstance(error, OSError | HTTPException)
+    return isinstance(error, OSError) or (
+        isinstance(error, HTTPException) and not isinstance(error, InvalidURL)
+    )
 
 
 def _describe(error: Exception) -> str:
@@ -160,6 +166,13 @@ def _external_url(target: str) -> str | None:
     return None
 
 
+def _malformed_finding(document: Document, link: Link, error: ValueError) -> Finding | None:
+    """A finding for an unparsable http(s) or protocol-relative link; None for other targets."""
+    if link.target.lstrip().lower().startswith(("http:", "https:", "//")):
+        return Finding(document.path, link.line, f"external {error}", link.target)
+    return None
+
+
 def external_findings(
     documents: list[Document],
     *,
@@ -169,32 +182,31 @@ def external_findings(
     budget: RetryBudget,
 ) -> tuple[list[Finding], int]:
     """Check every http(s) link in `documents`; return the failures and the distinct URL count."""
-    links = []
-    urls = []
-    malformed = []
+    # Fragments are not sent to servers, so URLs differing only by fragment are one request.
+    to_check: list[tuple[Document, Link, str]] = []
+    findings: list[Finding] = []
     for document in documents:
         for link in document.links:
             try:
                 url = _external_url(link.target)
             except ValueError as error:
-                if link.target.lstrip().lower().startswith(("http:", "https:", "//")):
-                    malformed.append(
-                        Finding(document.path, link.line, f"external {error}", link.target)
-                    )
+                finding = _malformed_finding(document, link, error)
+                if finding is not None:
+                    findings.append(finding)
                 continue
             if url is not None:
-                links.append((document, link))
-                # Fragments are not sent to servers, so URLs differing only by fragment
-                # are one request.
-                urls.append(url)
-    checks = check_urls(urls, timeout=timeout, per_host=per_host, workers=workers, budget=budget)
-    findings = []
-    for (document, link), url in zip(links, urls, strict=True):
+                to_check.append((document, link, url))
+    checks = check_urls(
+        [url for _, _, url in to_check],
+        timeout=timeout,
+        per_host=per_host,
+        workers=workers,
+        budget=budget,
+    )
+    for document, link, url in to_check:
         check = checks[url]
-        if check.ok:
-            continue
-        reason = check.error if check.error is not None else check.status
-        findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
-    findings.extend(malformed)
+        if not check.ok:
+            reason = check.error if check.error is not None else check.status
+            findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
     findings.sort(key=lambda finding: (finding.path, finding.line))
     return findings, len(checks)

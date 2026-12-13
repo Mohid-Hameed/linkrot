@@ -10,6 +10,7 @@ from tests.http_server import Handler
 def server():
     Handler.requests = []
     Handler.active = Handler.peak_active = 0
+    Handler.overlap = None
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()

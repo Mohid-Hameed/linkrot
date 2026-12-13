@@ -8,6 +8,8 @@ class Handler(BaseHTTPRequestHandler):
     active = 0
     peak_active = 0
     lock = threading.Lock()
+    # When set, /busy requests wait here so overlapping requests are forced, not timed.
+    overlap: threading.Barrier | None = None
 
     def _respond(self):
         type(self).requests.append((self.command, self.path))
@@ -17,7 +19,11 @@ class Handler(BaseHTTPRequestHandler):
             with cls.lock:
                 cls.active += 1
                 cls.peak_active = max(cls.peak_active, cls.active)
-            time.sleep(0.1)
+            if cls.overlap is not None:
+                try:
+                    cls.overlap.wait(timeout=2)
+                except threading.BrokenBarrierError:
+                    pass
             with cls.lock:
                 cls.active -= 1
             self.send_response(200)
@@ -52,5 +58,5 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET = _respond
 
-    def log_message(self, format, *args):
+    def log_message(self, message_format, *args):
         pass

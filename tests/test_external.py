@@ -1,4 +1,5 @@
 import socket
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -79,14 +80,16 @@ def test_budget_is_exact_under_concurrent_spending():
 
 @pytest.mark.parametrize("per_host", [1, 2, 3])
 def test_per_host_cap_limits_concurrent_requests(server, per_host):
-    urls = [f"{server}/busy{n}" for n in range(9)]
-    checks = check_urls(urls, per_host=per_host, workers=9, budget=RetryBudget(0))
+    urls = [f"{server}/busy{n}" for n in range(12)]
+    Handler.overlap = threading.Barrier(per_host)
+    checks = check_urls(urls, per_host=per_host, workers=12, budget=RetryBudget(0))
     assert all(check.ok for check in checks.values())
     assert Handler.peak_active == per_host
 
 
-def test_workers_do_not_exceed_the_per_host_cap_across_one_host_only(server):
+def test_each_host_gets_its_own_cap_so_two_hosts_run_two_requests_at_once(server):
     # 127.0.0.1 and localhost are different hosts, so each gets its own cap.
+    Handler.overlap = threading.Barrier(2)
     port = server.rsplit(":", 1)[1]
     urls = [f"{server}/busy{n}" for n in range(4)] + [
         f"http://localhost:{port}/busy{n}" for n in range(4)
