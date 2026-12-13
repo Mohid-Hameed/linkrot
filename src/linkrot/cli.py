@@ -1,6 +1,7 @@
 import argparse
+import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from linkrot import __version__
@@ -8,6 +9,23 @@ from linkrot.external import RetryBudget, external_findings
 from linkrot.report_text import format_text, plural
 from linkrot.resolver import resolve_internal
 from linkrot.scanner import scan_documents
+
+
+def _positive_seconds(text: str) -> float:
+    seconds = float(text)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError(f"timeout must be a positive number of seconds: {text}")
+    return seconds
+
+
+def _count_at_least(minimum: int, name: str) -> Callable[[str], int]:
+    def parse(text: str) -> int:
+        count = int(text)
+        if count < minimum:
+            raise argparse.ArgumentTypeError(f"{name} must be at least {minimum}: {text}")
+        return count
+
+    return parse
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,18 +48,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="after the internal pass, check http(s) links over the network",
     )
     check.add_argument(
-        "--timeout", type=float, default=10.0, help="seconds per request (default: 10)"
+        "--timeout", type=_positive_seconds, default=10.0, help="seconds per request (default: 10)"
     )
     check.add_argument(
         "--per-host",
-        type=int,
+        type=_count_at_least(1, "per-host"),
         default=2,
         help="concurrent requests allowed per host (default: 2)",
     )
-    check.add_argument("--workers", type=int, default=8, help="thread pool size (default: 8)")
+    check.add_argument(
+        "--workers",
+        type=_count_at_least(1, "workers"),
+        default=8,
+        help="thread pool size (default: 8)",
+    )
     check.add_argument(
         "--retries",
-        type=int,
+        type=_count_at_least(0, "retries"),
         default=10,
         help="retries shared by the whole run, for timeouts, connection errors, 429 and 5xx "
         "(default: 10)",

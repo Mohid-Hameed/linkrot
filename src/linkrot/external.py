@@ -137,14 +137,24 @@ def external_findings(
     budget: RetryBudget,
 ) -> tuple[list[Finding], int]:
     """Check every http(s) link in `documents`; return the failures and the distinct URL count."""
-    links = [
-        (document, link)
-        for document in documents
-        for link in document.links
-        if urlsplit(link.target).scheme.lower() in ("http", "https")
-    ]
-    # Fragments are not sent to servers, so URLs differing only by fragment are one request.
-    urls = [urlsplit(link.target)._replace(fragment="").geturl() for _, link in links]
+    links = []
+    urls = []
+    malformed = []
+    for document in documents:
+        for link in document.links:
+            try:
+                parts = urlsplit(link.target)
+            except ValueError as error:
+                if link.target.lstrip().lower().startswith(("http:", "https:")):
+                    malformed.append(
+                        Finding(document.path, link.line, f"external {error}", link.target)
+                    )
+                continue
+            if parts.scheme.lower() in ("http", "https"):
+                links.append((document, link))
+                # Fragments are not sent to servers, so URLs differing only by fragment
+                # are one request.
+                urls.append(parts._replace(fragment="").geturl())
     checks = check_urls(urls, timeout=timeout, per_host=per_host, workers=workers, budget=budget)
     findings = []
     for (document, link), url in zip(links, urls, strict=True):
@@ -153,4 +163,6 @@ def external_findings(
             continue
         reason = check.error if check.error is not None else check.status
         findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
+    findings.extend(malformed)
+    findings.sort(key=lambda finding: (finding.path, finding.line))
     return findings, len(checks)
