@@ -4,9 +4,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from linkrot.model import Document, Finding
+from linkrot.scanner import MARKDOWN_SUFFIXES
 
 BROKEN_LINK = "broken link"
 BROKEN_ANCHOR = "broken anchor"
+MISSING_HEADING = "missing heading"
 
 EXTERNAL_SCHEMES = {"http", "https"}
 # HTML says "#" and "#top" always scroll to the top, even with no matching id.
@@ -82,14 +84,19 @@ def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
                         Finding(document.path, link.line, BROKEN_LINK, link.target)
                     )
                     continue
-                # Only scanned HTML has a known anchor set; other files are not checked.
+                # Only scanned documents have a known anchor set; other files are not checked.
                 target_document = by_path.get(target_file)
 
             fragment = unquote(parts.fragment)
             if target_document is None or fragment in IMPLICIT_ANCHORS:
                 continue
             if fragment not in target_document.anchors:
+                finding_kind = (
+                    MISSING_HEADING
+                    if target_document.path.suffix.lower() in MARKDOWN_SUFFIXES
+                    else BROKEN_ANCHOR
+                )
                 resolution.findings.append(
-                    Finding(document.path, link.line, BROKEN_ANCHOR, link.target)
+                    Finding(document.path, link.line, finding_kind, link.target)
                 )
     return resolution

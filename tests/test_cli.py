@@ -2,7 +2,9 @@ from pathlib import Path
 
 from linkrot.cli import main
 
-SAMPLE_SITE = Path(__file__).resolve().parent.parent / "samples" / "site"
+SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+SAMPLE_SITE = SAMPLES / "site"
+SAMPLE_DOCS = SAMPLES / "docs"
 
 
 def test_clean_site_exits_zero(tmp_path, capsys):
@@ -37,6 +39,14 @@ def test_single_problem_summary_is_singular(tmp_path, capsys):
 def test_exit_zero_flag_still_prints_problems(capsys):
     assert main(["check", str(SAMPLE_SITE), "--exit-zero"]) == 0
     assert "broken anchor" in capsys.readouterr().out
+
+
+def test_sample_docs_report_one_missing_heading(capsys):
+    assert main(["check", str(SAMPLE_DOCS), "--exit-zero"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "README.md:3  missing heading  setup.md#instalation",
+        "1 problem (1 missing heading)",
+    ]
 
 
 def test_check_rejects_missing_directory(tmp_path, capsys):
