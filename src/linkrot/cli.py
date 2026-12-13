@@ -6,7 +6,7 @@ from pathlib import Path
 from linkrot import __version__
 from linkrot.report_text import format_text, plural
 from linkrot.resolver import resolve_internal
-from linkrot.scanner import scan_html
+from linkrot.scanner import scan_documents
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,7 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"linkrot: not a directory: {args.path}", file=sys.stderr)
         return 2
     try:
-        documents = scan_html(args.path)
+        documents = scan_documents(args.path)
     except OSError as error:
         print(f"linkrot: cannot read {error.filename}: {error.strerror}", file=sys.stderr)
         return 2

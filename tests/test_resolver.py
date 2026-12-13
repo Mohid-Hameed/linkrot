@@ -1,5 +1,5 @@
-from linkrot.resolver import BROKEN_ANCHOR, BROKEN_LINK, LinkKind, classify
-from linkrot.scanner import scan_html
+from linkrot.resolver import BROKEN_ANCHOR, BROKEN_LINK, MISSING_HEADING, LinkKind, classify
+from linkrot.scanner import scan_documents
 from tests.helpers import check, write_site
 
 
@@ -14,10 +14,27 @@ def test_classify_sorts_targets_into_kinds():
     assert classify("page.html#intro") == LinkKind.FILE
 
 
-def test_scan_html_reads_html_and_htm_only(tmp_path):
-    write_site(tmp_path, {"a.html": "", "b.htm": "", "c.md": "", "sub/d.html": ""})
-    names = [document.path.name for document in scan_html(tmp_path)]
-    assert names == ["a.html", "b.htm", "d.html"]
+def test_scan_reads_html_htm_and_md_only(tmp_path):
+    write_site(tmp_path, {"a.html": "", "b.htm": "", "c.md": "", "e.txt": "", "sub/d.html": ""})
+    names = [document.path.name for document in scan_documents(tmp_path)]
+    assert names == ["a.html", "b.htm", "c.md", "d.html"]
+
+
+def test_missing_heading_in_markdown_target(tmp_path):
+    write_site(
+        tmp_path,
+        {
+            "README.md": "[go](setup.md#instalation) [ok](setup.md#installation) [me](#nope)\n",
+            "setup.md": "## Installation\n",
+            "page.html": '<a href="setup.md#instalation">x</a>',
+        },
+    )
+    findings = check(tmp_path).findings
+    assert [(f.path.name, f.kind, f.target) for f in findings] == [
+        ("README.md", MISSING_HEADING, "setup.md#instalation"),
+        ("README.md", MISSING_HEADING, "#nope"),
+        ("page.html", MISSING_HEADING, "setup.md#instalation"),
+    ]
 
 
 def test_missing_file_is_a_broken_link(tmp_path):
