@@ -76,3 +76,15 @@ def test_external_flag_with_no_external_links_reports_zero_and_exits_zero(tmp_pa
     captured = capsys.readouterr()
     assert "0 external URLs checked" in captured.err
     assert "External" in captured.out
+
+
+def test_protocol_relative_links_are_checked_over_https_and_counted(server):
+    # The localhost test server speaks plain HTTP, so https fails to connect: the point is
+    # that the link is requested and reported rather than dropped.
+    host = server.removeprefix("http://")
+    findings, checked = findings_for([f"//{host}/gone", "//[::1/x"])
+    assert checked == 1
+    assert [finding.line for finding in findings] == [1, 2]
+    assert findings[0].kind.startswith("external ")
+    assert findings[0].target == f"//{host}/gone"
+    assert [request for request in Handler.requests if request[1] == "/gone"] == []

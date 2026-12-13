@@ -40,6 +40,8 @@ class Handler(BaseHTTPRequestHandler):
             remaining = int(path.rsplit("/", 1)[1])
             self.send_response(302)
             self.send_header("Location", "/ok" if remaining == 0 else f"/hop/{remaining - 1}")
+        elif path == "/no-location":
+            self.send_response(302)
         elif path == "/slow":
             time.sleep(0.6)
             self.send_response(200)

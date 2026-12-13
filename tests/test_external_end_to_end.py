@@ -84,7 +84,7 @@ def test_retry_budget_is_shared_across_urls_in_real_run(tmp_path, server):
 
     assert completed.returncode == 1
     boom_requests = [p for _, p in Handler.requests if p.startswith("/boom")]
-    assert 4 + 2 <= len(boom_requests) <= 4 * 2 + 2
+    assert len(boom_requests) == 6
     assert completed.stdout.count("  external 503  ") == 4
 
 

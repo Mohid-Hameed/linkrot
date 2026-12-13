@@ -134,3 +134,15 @@ def test_connection_errors_are_retried_from_the_budget():
     checks = check_urls([url], timeout=2, budget=budget, backoff=0)
     assert checks[url].error
     assert budget.remaining == 0
+
+
+def test_redirect_without_location_reports_its_own_status(server):
+    result = check_url(f"{server}/no-location")
+    assert (result.status, result.error, result.ok) == (302, None, False)
+
+
+def test_hostless_url_is_not_retried_and_spends_no_budget():
+    budget = RetryBudget(3)
+    checks = check_urls(["http:///nohost"], timeout=2, budget=budget, backoff=0)
+    assert checks["http:///nohost"].error
+    assert budget.remaining == 3
