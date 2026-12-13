@@ -80,7 +80,8 @@ def extract_markdown(path: Path, text: str) -> Document:
 
         line = _mask_code_spans(raw_line)
 
-        heading_text = _heading_text(line, previous_line)
+        # Headings use the raw line: GitHub keeps the text inside code spans in the slug.
+        heading_text = _heading_text(raw_line, previous_line)
         if heading_text is not None:
             slug = _unique_slug(github_slug(heading_text), document.anchors, heading_counts)
             document.anchors.add(slug)
@@ -101,7 +102,7 @@ def extract_markdown(path: Path, text: str) -> Document:
                 _add_link(document, match.group(1), line_number)
 
         # A line that already was or closed a heading cannot be setext heading text.
-        previous_line = "" if heading_text is not None else line
+        previous_line = "" if heading_text is not None else raw_line
 
     return document
 

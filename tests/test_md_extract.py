@@ -42,6 +42,14 @@ def test_duplicate_suffix_skips_a_slug_already_taken():
     assert extract_markdown(PAGE, text).anchors == {"a", "a-1", "a-2"}
 
 
+def test_inline_code_text_stays_in_atx_heading_slug():
+    assert extract_markdown(PAGE, "## Use `<div>` tags\n").anchors == {"use-div-tags"}
+
+
+def test_inline_code_text_stays_in_setext_heading_slug():
+    assert extract_markdown(PAGE, "Use `<div>` tags\n---\n").anchors == {"use-div-tags"}
+
+
 def test_heading_forms():
     text = "# One #\n##Not a heading\n   ### Three\nFour\n====\nFive\n----\n#\n"
     assert extract_markdown(PAGE, text).anchors == {"one", "three", "four", "five", ""}
