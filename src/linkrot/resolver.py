@@ -30,7 +30,14 @@ class Resolution:
 
 
 def classify(target: str) -> LinkKind:
-    parts = urlsplit(target)
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        # urlsplit rejects hosts such as "[::1" outright; the link is still external and
+        # the external pass reports it as unreachable.
+        scheme = target.lstrip().split(":", 1)[0].lower()
+        is_external = scheme in EXTERNAL_SCHEMES or target.lstrip().startswith("//")
+        return LinkKind.EXTERNAL if is_external else LinkKind.IGNORED
     if parts.scheme.lower() in EXTERNAL_SCHEMES or (parts.netloc and not parts.scheme):
         return LinkKind.EXTERNAL
     if parts.scheme:
