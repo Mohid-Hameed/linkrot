@@ -10,6 +10,7 @@ _INLINE_LINK = re.compile(r"\]\(\s*(?:<([^<>]*)>|((?:[^\s()]|\([^\s()]*\))+))")
 _REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<([^<>]*)>|(\S+))")
 # The lookbehind keeps `[t](<http://x>)` from being reported twice.
 _AUTOLINK = re.compile(r"(?<!\()<(https?://[^\s<>]+)>")
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 _ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
@@ -62,7 +63,9 @@ def extract_markdown(path: Path, text: str) -> Document:
     fence_opener: str | None = None
     previous_line = ""
 
-    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+    # str.splitlines() also splits on \x0c, U+2028 and others, which editors
+    # do not count as line breaks, so reported line numbers would drift.
+    for line_number, raw_line in enumerate(_LINE_BREAK.split(text), start=1):
         if fence_opener is not None:
             if _closes_fence(raw_line, fence_opener):
                 fence_opener = None
