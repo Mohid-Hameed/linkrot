@@ -48,8 +48,12 @@ def test_directory_named_like_html_file_is_not_read_as_a_page(tmp_path, capsys):
     (tmp_path / "weird.html").mkdir()
     (tmp_path / "index.html").write_text("<a href='weird.html'>w</a>")
 
-    assert main(["check", str(tmp_path)]) in (0, 1)
-    assert "Traceback" not in capsys.readouterr().err
+    code = main(["check", str(tmp_path)])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "index.html:1  broken link  weird.html" in captured.out
+    assert "Traceback" not in captured.err
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs permission enforcement")
