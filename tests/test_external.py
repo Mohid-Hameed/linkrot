@@ -1,76 +1,10 @@
 import socket
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from linkrot.external import MAX_REDIRECTS, RetryBudget, check_url, check_urls
-
-
-class Handler(BaseHTTPRequestHandler):
-    requests: list[tuple[str, str]] = []
-    active = 0
-    peak_active = 0
-    lock = threading.Lock()
-
-    def _respond(self):
-        type(self).requests.append((self.command, self.path))
-        path = self.path
-        if path.startswith("/busy"):
-            cls = type(self)
-            with cls.lock:
-                cls.active += 1
-                cls.peak_active = max(cls.peak_active, cls.active)
-            time.sleep(0.1)
-            with cls.lock:
-                cls.active -= 1
-            self.send_response(200)
-        elif path == "/flaky":
-            flaky_hits = sum(1 for _, seen in type(self).requests if seen == "/flaky")
-            self.send_response(503 if flaky_hits == 1 else 200)
-        elif path == "/ok":
-            self.send_response(200)
-        elif path == "/gone":
-            self.send_response(404)
-        elif path.split("?")[0] == "/boom":
-            self.send_response(503)
-        elif path == "/head-not-allowed":
-            self.send_response(405 if self.command == "HEAD" else 200)
-        elif path == "/head-not-implemented":
-            self.send_response(501 if self.command == "HEAD" else 200)
-        elif path == "/get-also-405":
-            self.send_response(405)
-        elif path.startswith("/hop/"):
-            remaining = int(path.rsplit("/", 1)[1])
-            self.send_response(302)
-            self.send_header("Location", "/ok" if remaining == 0 else f"/hop/{remaining - 1}")
-        elif path == "/slow":
-            time.sleep(0.6)
-            self.send_response(200)
-        else:
-            self.send_response(404)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-
-    do_HEAD = do_GET = _respond
-
-    def log_message(self, format, *args):
-        pass
-
-
-@pytest.fixture
-def server():
-    Handler.requests = []
-    Handler.active = Handler.peak_active = 0
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    httpd.shutdown()
-    httpd.server_close()
-    thread.join()
+from tests.http_server import Handler
 
 
 def test_ok_page_uses_head_only(server):

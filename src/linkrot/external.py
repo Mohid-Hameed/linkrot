@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from http.client import HTTPException
 from urllib.parse import urlsplit
 
+from linkrot.model import Document, Finding
+
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
 USER_AGENT = "linkrot"
@@ -124,3 +126,31 @@ def check_urls(
     with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
         checks = list(pool.map(check_with_retries, unique_urls))
     return dict(zip(unique_urls, checks, strict=True))
+
+
+def external_findings(
+    documents: list[Document],
+    *,
+    timeout: float,
+    per_host: int,
+    workers: int,
+    budget: RetryBudget,
+) -> tuple[list[Finding], int]:
+    """Check every http(s) link in `documents`; return the failures and the distinct URL count."""
+    links = [
+        (document, link)
+        for document in documents
+        for link in document.links
+        if urlsplit(link.target).scheme.lower() in ("http", "https")
+    ]
+    # Fragments are not sent to servers, so URLs differing only by fragment are one request.
+    urls = [urlsplit(link.target)._replace(fragment="").geturl() for _, link in links]
+    checks = check_urls(urls, timeout=timeout, per_host=per_host, workers=workers, budget=budget)
+    findings = []
+    for (document, link), url in zip(links, urls, strict=True):
+        check = checks[url]
+        if check.ok:
+            continue
+        reason = check.error if check.error is not None else check.status
+        findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
+    return findings, len(checks)
