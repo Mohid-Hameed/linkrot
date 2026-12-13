@@ -1,6 +1,6 @@
 from linkrot.report_text import format_text
 from linkrot.resolver import BROKEN_ANCHOR, BROKEN_LINK
-from test_resolver import check, write_site
+from tests.helpers import check, write_site
 
 
 def summarize(root):

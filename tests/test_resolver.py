@@ -1,29 +1,17 @@
-from pathlib import Path
-
-from linkrot.resolver import BROKEN_ANCHOR, BROKEN_LINK, classify, resolve_internal
+from linkrot.resolver import BROKEN_ANCHOR, BROKEN_LINK, LinkKind, classify
 from linkrot.scanner import scan_html
-
-
-def write_site(root: Path, pages: dict[str, str]) -> None:
-    for name, text in pages.items():
-        page = root / name
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(text, encoding="utf-8")
-
-
-def check(root: Path):
-    return resolve_internal(root, scan_html(root))
+from tests.helpers import check, write_site
 
 
 def test_classify_sorts_targets_into_kinds():
-    assert classify("https://example.com/x") == "external"
-    assert classify("//cdn.example.com/x.js") == "external"
-    assert classify("mailto:a@example.com") == "ignored"
-    assert classify("tel:+123") == "ignored"
-    assert classify("javascript:void(0)") == "ignored"
-    assert classify("data:image/png;base64,AAAA") == "ignored"
-    assert classify("#intro") == "anchor"
-    assert classify("page.html#intro") == "file"
+    assert classify("https://example.com/x") == LinkKind.EXTERNAL
+    assert classify("//cdn.example.com/x.js") == LinkKind.EXTERNAL
+    assert classify("mailto:a@example.com") == LinkKind.IGNORED
+    assert classify("tel:+123") == LinkKind.IGNORED
+    assert classify("javascript:void(0)") == LinkKind.IGNORED
+    assert classify("data:image/png;base64,AAAA") == LinkKind.IGNORED
+    assert classify("#intro") == LinkKind.ANCHOR
+    assert classify("page.html#intro") == LinkKind.FILE
 
 
 def test_scan_html_reads_html_and_htm_only(tmp_path):
@@ -179,3 +167,12 @@ def test_external_and_ignored_links_are_counted_not_checked(tmp_path):
     assert resolution.findings == []
     assert resolution.external_links == 2
     assert resolution.ignored_links == 4
+
+
+def test_overlong_and_nul_targets_are_broken_links_not_crashes(tmp_path):
+    long_name = "a" * 5000
+    write_site(
+        tmp_path, {"index.html": f'<a href="{long_name}.html">x</a><a href="a%00b.html">y</a>'}
+    )
+    findings = check(tmp_path).findings
+    assert [f.kind for f in findings] == [BROKEN_LINK, BROKEN_LINK]

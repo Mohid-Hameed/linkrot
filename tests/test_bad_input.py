@@ -41,7 +41,10 @@ def test_binary_garbage_in_html_file_does_not_crash(tmp_path, capsys):
     (tmp_path / "index.html").write_bytes(b"\x00\xff\xfe<a href='\x80\x81'>\x00</a><<<>>>&#xZZ;")
 
     assert main(["check", str(tmp_path), "--exit-zero"]) == 0
-    capsys.readouterr()
+    captured = capsys.readouterr()
+    assert "index.html:1  broken link" in captured.out
+    assert captured.out.splitlines()[-1] == "1 problem (1 broken link)"
+    assert "Traceback" not in captured.err
 
 
 def test_directory_named_like_html_file_is_not_read_as_a_page(tmp_path, capsys):

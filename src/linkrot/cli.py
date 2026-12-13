@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from linkrot import __version__
-from linkrot.report_text import format_text
+from linkrot.report_text import format_text, plural
 from linkrot.resolver import resolve_internal
 from linkrot.scanner import scan_html
 
@@ -39,7 +39,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     resolution = resolve_internal(args.path, documents)
     print(format_text(resolution.findings, args.path))
     print(
-        f"{len(documents)} files scanned, {resolution.external_links} external links not checked",
+        f"{plural(len(documents), 'file')} scanned, "
+        f"{plural(resolution.external_links, 'external link')} not checked, "
+        f"{resolution.ignored_links} ignored",
         file=sys.stderr,
     )
     if resolution.findings and not args.exit_zero:

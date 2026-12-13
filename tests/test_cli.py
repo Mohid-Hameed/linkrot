@@ -34,15 +34,6 @@ def test_single_problem_summary_is_singular(tmp_path, capsys):
     assert capsys.readouterr().out.splitlines()[-1] == "1 problem (1 broken link)"
 
 
-def test_sample_site_reports_one_broken_link_and_one_broken_anchor(capsys):
-    assert main(["check", str(SAMPLE_SITE)]) == 1
-    captured = capsys.readouterr()
-    assert "index.html:12  broken link  missing.html" in captured.out
-    assert "index.html:13  broken anchor  guide.html#instal" in captured.out
-    assert captured.out.splitlines()[-1] == "2 problems (1 broken link, 1 broken anchor)"
-    assert "1 external links not checked" in captured.err
-
-
 def test_exit_zero_flag_still_prints_problems(capsys):
     assert main(["check", str(SAMPLE_SITE), "--exit-zero"]) == 0
     assert "broken anchor" in capsys.readouterr().out

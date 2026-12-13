@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -12,6 +13,13 @@ EXTERNAL_SCHEMES = {"http", "https"}
 IMPLICIT_ANCHORS = {"", "top"}
 
 
+class LinkKind(Enum):
+    FILE = "file"
+    ANCHOR = "anchor"
+    EXTERNAL = "external"
+    IGNORED = "ignored"
+
+
 @dataclass
 class Resolution:
     findings: list[Finding] = field(default_factory=list)
@@ -19,30 +27,33 @@ class Resolution:
     ignored_links: int = 0
 
 
-def classify(target: str) -> str:
-    """Return "external", "ignored", "anchor" or "file" for a link target."""
+def classify(target: str) -> LinkKind:
     parts = urlsplit(target)
     if parts.scheme.lower() in EXTERNAL_SCHEMES or (parts.netloc and not parts.scheme):
-        return "external"
+        return LinkKind.EXTERNAL
     if parts.scheme:
-        return "ignored"
+        return LinkKind.IGNORED
     if not parts.path and not parts.netloc:
-        return "anchor"
-    return "file"
+        return LinkKind.ANCHOR
+    return LinkKind.FILE
 
 
 def _target_file(root: Path, source: Path, url_path: str) -> Path | None:
     """Map a link path to an existing file, or None when it is missing."""
     unquoted = unquote(url_path)
     base = root if unquoted.startswith("/") else source.parent
-    candidate = (base / unquoted.lstrip("/")).resolve()
-    if not candidate.is_relative_to(root):
+    # Overlong names raise OSError and NUL bytes raise ValueError; such a target cannot exist.
+    try:
+        candidate = (base / unquoted.lstrip("/")).resolve()
+        if not candidate.is_relative_to(root):
+            return None
+        if candidate.is_dir():
+            candidate = candidate / "index.html"
+        elif unquoted.endswith("/"):
+            return None
+        return candidate if candidate.is_file() else None
+    except (OSError, ValueError):
         return None
-    if candidate.is_dir():
-        candidate = candidate / "index.html"
-    elif unquoted.endswith("/"):
-        return None
-    return candidate if candidate.is_file() else None
 
 
 def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
@@ -54,15 +65,15 @@ def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
     for document in documents:
         for link in document.links:
             kind = classify(link.target)
-            if kind == "external":
+            if kind is LinkKind.EXTERNAL:
                 resolution.external_links += 1
                 continue
-            if kind == "ignored":
+            if kind is LinkKind.IGNORED:
                 resolution.ignored_links += 1
                 continue
 
             parts = urlsplit(link.target)
-            if kind == "anchor":
+            if kind is LinkKind.ANCHOR:
                 target_document: Document | None = document
             else:
                 target_file = _target_file(resolved_root, document.path, parts.path)

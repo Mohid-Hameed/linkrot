@@ -4,7 +4,7 @@ from pathlib import Path
 from linkrot.model import Finding
 
 
-def _plural(count: int, noun: str) -> str:
+def plural(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
@@ -22,6 +22,6 @@ def format_text(findings: list[Finding], root: Path) -> str:
         return "\n".join(lines)
 
     counts = Counter(finding.kind for finding in findings)
-    breakdown = ", ".join(_plural(count, kind) for kind, count in counts.items())
-    lines.append(f"{_plural(len(findings), 'problem')} ({breakdown})")
+    breakdown = ", ".join(plural(count, kind) for kind, count in counts.items())
+    lines.append(f"{plural(len(findings), 'problem')} ({breakdown})")
     return "\n".join(lines)
