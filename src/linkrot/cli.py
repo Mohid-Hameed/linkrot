@@ -31,7 +31,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.path.is_dir():
         print(f"linkrot: not a directory: {args.path}", file=sys.stderr)
         return 2
-    documents = scan_html(args.path)
+    try:
+        documents = scan_html(args.path)
+    except OSError as error:
+        print(f"linkrot: cannot read {error.filename}: {error.strerror}", file=sys.stderr)
+        return 2
     resolution = resolve_internal(args.path, documents)
     print(format_text(resolution.findings, args.path))
     print(
