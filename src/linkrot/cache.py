@@ -1,0 +1,72 @@
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from linkrot.external import UrlCheck
+
+DEFAULT_TTL_SECONDS = 24 * 60 * 60
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS urls (
+    url TEXT PRIMARY KEY,
+    status INTEGER,
+    error TEXT,
+    checked_at REAL NOT NULL
+)
+"""
+
+
+class UrlCache:
+    """SQLite store of external check results, safe to share between worker threads."""
+
+    def __init__(
+        self,
+        path: Path | str,
+        ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._ttl_seconds = ttl_seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        # Checks run on pool threads; the lock above serializes every use of the connection.
+        self._connection = sqlite3.connect(path, check_same_thread=False)
+        self._connection.execute(_SCHEMA)
+        self._connection.commit()
+
+    def get(self, url: str) -> UrlCheck | None:
+        """Return a reusable result, or None when the URL must be checked again.
+
+        Failures are stored but never returned, so a link that was fixed clears on the next run.
+        """
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT status, error, checked_at FROM urls WHERE url = ?", (url,)
+            ).fetchone()
+        if row is None:
+            return None
+        status, error, checked_at = row
+        check = UrlCheck(status=status, error=error)
+        age = self._clock() - checked_at
+        # A negative age means the clock moved backwards; such an entry cannot be trusted.
+        if not check.ok or not 0 <= age < self._ttl_seconds:
+            return None
+        return check
+
+    def put(self, url: str, check: UrlCheck) -> None:
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT OR REPLACE INTO urls (url, status, error, checked_at) VALUES (?, ?, ?, ?)",
+                (url, check.status, check.error, self._clock()),
+            )
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def __enter__(self) -> "UrlCache":
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
