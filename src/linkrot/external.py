@@ -5,9 +5,14 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.client import HTTPException, InvalidURL
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from linkrot.model import Document, Finding, Link
+
+if TYPE_CHECKING:
+    # cache.py imports UrlCheck from this module, so a runtime import would be circular.
+    from linkrot.cache import UrlCache
 
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
@@ -180,8 +185,13 @@ def external_findings(
     per_host: int,
     workers: int,
     budget: RetryBudget,
-) -> tuple[list[Finding], int]:
-    """Check every http(s) link in `documents`; return the failures and the distinct URL count."""
+    cache: "UrlCache | None" = None,
+) -> tuple[list[Finding], int, int]:
+    """Check every http(s) link in `documents`.
+
+    Returns the failures, the number of URLs requested over the network and the number
+    answered from `cache`. Every requested result is written back to the cache.
+    """
     # Fragments are not sent to servers, so URLs differing only by fragment are one request.
     to_check: list[tuple[Document, Link, str]] = []
     findings: list[Finding] = []
@@ -196,17 +206,29 @@ def external_findings(
                 continue
             if url is not None:
                 to_check.append((document, link, url))
-    checks = check_urls(
-        [url for _, _, url in to_check],
+    unique_urls = list(dict.fromkeys(url for _, _, url in to_check))
+    checks: dict[str, UrlCheck] = {}
+    if cache is not None:
+        for url in unique_urls:
+            cached_check = cache.get(url)
+            if cached_check is not None:
+                checks[url] = cached_check
+    cached_count = len(checks)
+    fresh_checks = check_urls(
+        [url for url in unique_urls if url not in checks],
         timeout=timeout,
         per_host=per_host,
         workers=workers,
         budget=budget,
     )
+    if cache is not None:
+        for url, check in fresh_checks.items():
+            cache.put(url, check)
+    checks.update(fresh_checks)
     for document, link, url in to_check:
         check = checks[url]
         if not check.ok:
             reason = check.error if check.error is not None else check.status
             findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
     findings.sort(key=lambda finding: (finding.path, finding.line))
-    return findings, len(checks)
+    return findings, len(fresh_checks), cached_count

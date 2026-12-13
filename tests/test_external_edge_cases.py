@@ -14,7 +14,8 @@ def findings_for(targets, **options):
         Path("page.html"), [Link(target, number) for number, target in enumerate(targets, 1)]
     )
     settings = {"timeout": 5.0, "per_host": 2, "workers": 4, "budget": RetryBudget(0)} | options
-    return external_findings([document], **settings)
+    findings, checked, _cached = external_findings([document], **settings)
+    return findings, checked
 
 
 def test_same_url_on_many_lines_is_requested_once_and_reported_per_line(server):
