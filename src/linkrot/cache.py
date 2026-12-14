@@ -32,8 +32,20 @@ class UrlCache:
         self._lock = threading.Lock()
         # Checks run on pool threads; the lock above serializes every use of the connection.
         self._connection = sqlite3.connect(path, check_same_thread=False)
-        self._connection.execute(_SCHEMA)
-        self._connection.commit()
+        try:
+            self._connection.execute(_SCHEMA)
+            self._connection.commit()
+            # Fail here, where the CLI reports it, rather than on a worker thread mid-run:
+            # a foreign "urls" table or a read-only file only errors on first use otherwise.
+            self._connection.execute("SELECT url, status, error, checked_at FROM urls LIMIT 0")
+            # BEGIN IMMEDIATE alone succeeds on a read-only file, so attempt a real write.
+            self._connection.execute(
+                "INSERT INTO urls (url, status, error, checked_at) VALUES ('', NULL, NULL, 0)"
+            )
+            self._connection.rollback()
+        except sqlite3.Error:
+            self._connection.close()
+            raise
 
     def get(self, url: str) -> UrlCheck | None:
         """Return a reusable result, or None when the URL must be checked again.
@@ -47,6 +59,11 @@ class UrlCache:
         if row is None:
             return None
         status, error, checked_at = row
+        # SQLite columns are loosely typed, so a hand-edited row can hold text here.
+        if not isinstance(checked_at, int | float) or not (
+            status is None or isinstance(status, int)
+        ):
+            return None
         check = UrlCheck(status=status, error=error)
         age = self._clock() - checked_at
         # A negative age means the clock moved backwards; such an entry cannot be trusted.
