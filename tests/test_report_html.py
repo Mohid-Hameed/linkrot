@@ -14,8 +14,9 @@ def test_sample_site_report_is_written_and_announced(tmp_path, capsys):
     assert code == 0
     assert f"report written: {tmp_path / 'report.html'}" in captured.out
     assert 'id="internal"' in page and 'id="external"' in page
-    assert "<h3>index.html (2 problems)</h3>" in page
+    assert "<h3>index.html (1 problem)</h3>" in page
     assert "guide.html#instal" in page
+    assert "missing.html" not in page
     assert "No broken links." in page  # the external section: nothing was checked
 
 

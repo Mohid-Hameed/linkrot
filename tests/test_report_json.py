@@ -14,20 +14,13 @@ def test_sample_site_json_lists_each_finding(capsys):
         "broken": [
             {
                 "file": "index.html",
-                "line": 12,
-                "kind": "broken link",
-                "target": "missing.html",
-                "detail": "target file not found",
-            },
-            {
-                "file": "index.html",
                 "line": 13,
                 "kind": "broken anchor",
                 "target": "guide.html#instal",
                 "detail": "target page has no element with this id or name",
             },
         ],
-        "summary": {"problems": 2, "by_kind": {"broken link": 1, "broken anchor": 1}, "ignored": 0},
+        "summary": {"problems": 1, "by_kind": {"broken anchor": 1}, "ignored": 1},
     }
 
 
@@ -48,7 +41,7 @@ def test_json_with_exit_zero_still_reports_problems(capsys):
     code, report = run_json(capsys, str(SAMPLE_SITE), "--exit-zero")
 
     assert code == 0
-    assert report["summary"]["problems"] == 2
+    assert report["summary"]["problems"] == 1
 
 
 def test_json_includes_external_failures_with_their_reason(tmp_path, capsys, server):

@@ -11,12 +11,12 @@ uv run linkrot check samples/site
 ```
 
 ```
-index.html:12  broken link  missing.html
 index.html:13  broken anchor  guide.html#instal
-2 problems (1 broken link, 1 broken anchor)
+1 problem (1 broken anchor)
+ignored: 1
 ```
 
-Each problem is one `path:line  kind  target` line, with the path relative to the scanned directory. The last line summarizes the counts, or says `no problems`. A second summary goes to stderr (`3 files scanned, 1 external link not checked, 1 ignored`).
+Each problem is one `path:line  kind  target` line, with the path relative to the scanned directory. The next line summarizes the counts, or says `no problems`. An `ignored: N` line follows when `ignore` patterns skipped links; here `samples/site/pyproject.toml` ignores the link to `missing.html` (see [Configuration](#configuration)). A second summary goes to stderr (`3 files scanned, 1 external link not checked, 1 ignored`); its `ignored` count covers only the skipped schemes (`mailto:`, `tel:`, `javascript:`, `data:`).
 
 ### Exit codes
 
@@ -47,13 +47,6 @@ uv run linkrot check samples/site --format json --exit-zero
   "broken": [
     {
       "file": "index.html",
-      "line": 12,
-      "kind": "broken link",
-      "target": "missing.html",
-      "detail": "target file not found"
-    },
-    {
-      "file": "index.html",
       "line": 13,
       "kind": "broken anchor",
       "target": "guide.html#instal",
@@ -61,11 +54,11 @@ uv run linkrot check samples/site --format json --exit-zero
     }
   ],
   "summary": {
-    "problems": 2,
+    "problems": 1,
     "by_kind": {
-      "broken link": 1,
       "broken anchor": 1
-    }
+    },
+    "ignored": 1
   }
 }
 ```
@@ -160,6 +153,33 @@ index.html:3  external 404  http://127.0.0.1:52817/gone
 1 problem (1 external 404)
 1 file scanned, 3 external URLs (cached: 2, checked: 1), 0 ignored
 ```
+
+### Configuration
+
+Settings can live in the repository. linkrot looks for a `pyproject.toml` with a `[tool.linkrot]` table, starting in the scanned directory and walking up through its parents; the first file that has the table is used. `samples/site/pyproject.toml` is an example:
+
+```toml
+[tool.linkrot]
+ignore = ["missing\\.html"]
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `ignore` | list of regexes | Links whose raw `href` matches (`re.search`) are skipped, internal and external |
+| `exclude` | list of globs | Files not to scan, matched against the path relative to the scanned directory; `*` also crosses directories, so `drafts/*` skips a tree |
+| `external` | boolean | Same as `--external` |
+| `per_host` | integer | Same as `--per-host` |
+| `retries` | integer | Same as `--retries` |
+| `timeout` | number | Same as `--timeout`, in seconds |
+| `cache_ttl` | number | Same as `--cache-ttl`, in seconds |
+
+A flag given on the command line overrides the same key in the file. `--ignore REGEX` can be repeated, and its patterns are added to the `ignore` list from the file instead of replacing it:
+
+```
+uv run linkrot check samples/site --ignore 'guide\.html#instal'
+```
+
+A key that linkrot does not know is reported on stderr as a warning and otherwise skipped. A value of the wrong type, or an `ignore` entry that is not a valid regex, is an error and exits with code 2. Links skipped by `ignore` are counted as `ignored: N` in the text and JSON summaries and are never requested, even with `--external`.
 
 ### Limits
 

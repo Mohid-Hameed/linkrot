@@ -122,7 +122,7 @@ def test_documented_html_command_prints_the_announcement_and_exits_zero(tmp_path
 
     assert completed.returncode == 0
     assert "report written: report.html" in completed.stdout
-    assert "index.html:12  broken link  missing.html" in completed.stdout
+    assert "index.html:13  broken anchor  guide.html#instal" in completed.stdout
     assert "<!DOCTYPE html>" in (tmp_path / "report.html").read_text(encoding="utf-8")
 
 
