@@ -6,13 +6,10 @@ import pytest
 
 from linkrot import external
 from linkrot.cli import main
-from tests.helpers import write_site
+from tests.helpers import cache_counts, hits, write_site
 
 # Port 9 (discard) is closed on test machines, so the check fails fast without a server.
 UNREACHABLE_URL = "http://127.0.0.1:9/page"
-
-TRUNCATED_STATUS = 2
-TRUNCATED_MESSAGE = "linkrot: "
 
 
 def external_argv(root, *options):
@@ -64,8 +61,9 @@ def test_cache_truncated_after_its_first_page_exits_with_a_message(tmp_path, cap
 
     status = main(external_argv(tmp_path, "--cache", str(cache_file)))
     captured = capsys.readouterr()
-    assert status == TRUNCATED_STATUS
-    assert TRUNCATED_MESSAGE in captured.err
+    assert status == 2
+    assert "linkrot: cannot open cache" in captured.err or "linkrot: cache error" in captured.err
+    assert "Traceback" not in captured.err
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
@@ -164,3 +162,33 @@ def test_write_lock_held_during_the_run_exits_two_with_cache_error(tmp_path, cap
     captured = capsys.readouterr()
     assert status == 2
     assert f"linkrot: cache error in {cache_file}: database is locked" in captured.err
+
+
+def test_link_that_failed_once_is_rechecked_then_cached_after_it_recovers(tmp_path, capsys, server):
+    write_site(tmp_path, {"index.html": f'<a href="{server}/flaky">x</a>\n'})
+    argv = ["check", str(tmp_path), "--external", "--retries", "0"]
+    argv += ["--cache", str(tmp_path / "c.sqlite")]
+
+    assert main(argv) == 1
+    assert "index.html:1  external 503" in capsys.readouterr().out
+    assert main(argv) == 0
+    assert cache_counts(capsys.readouterr().err) == (0, 1)
+    assert main(argv) == 0
+    assert cache_counts(capsys.readouterr().err) == (1, 0)
+    assert len(hits("/flaky")) == 2
+
+
+@pytest.mark.parametrize("kind", ["not-a-database", "directory"])
+def test_unusable_cache_file_exits_two_with_message_before_any_output(tmp_path, capsys, kind):
+    write_site(tmp_path, {"index.html": '<a href="http://127.0.0.1:9/ok">x</a>\n'})
+    cache_path = tmp_path / "bad-cache"
+    if kind == "directory":
+        cache_path.mkdir()
+    else:
+        cache_path.write_bytes(b"this is plain text, definitely not a SQLite database" * 50)
+
+    assert main(["check", str(tmp_path), "--external", "--cache", str(cache_path)]) == 2
+    captured = capsys.readouterr()
+    assert "linkrot: cannot open cache" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""

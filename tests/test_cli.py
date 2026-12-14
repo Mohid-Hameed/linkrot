@@ -71,7 +71,7 @@ def test_external_section_follows_internal_findings(tmp_path, capsys, server):
     lines = captured.out.splitlines()
     assert lines[0] == "index.html:1  broken link  missing.html"
     assert lines[lines.index("External") + 1] == f"index.html:3  external 404  {server}/gone#part"
-    assert "2 external URLs checked" in captured.err
+    assert "2 external URLs" in captured.err
 
 
 def test_external_links_are_not_requested_without_the_flag(tmp_path, capsys, server):

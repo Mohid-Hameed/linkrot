@@ -12,7 +12,7 @@ import time
 import pytest
 
 from linkrot.cache import UrlCache
-from linkrot.external import UrlCheck
+from linkrot.model import UrlCheck
 from tests.helpers import write_site
 
 UNREACHABLE = "http://127.0.0.1:1"
@@ -73,7 +73,7 @@ def test_fresh_cache_answers_every_url_and_the_report_is_exact(tmp_path):
         "no problems",
     ]
     assert completed.stderr.strip() == (
-        "2 files scanned, 2 external URLs checked (cached: 2, checked: 0), 0 ignored"
+        "2 files scanned, 2 external URLs (cached: 2, checked: 0), 0 ignored"
     )
 
 
@@ -93,7 +93,7 @@ def test_cache_file_inside_the_scanned_directory_is_not_scanned(tmp_path):
 
     completed = run_linkrot(tmp_path, "check", ".", "--external", "--timeout", "2")
 
-    assert completed.stderr.startswith("2 files scanned, 2 external URLs checked (cached: 2")
+    assert completed.stderr.startswith("2 files scanned, 2 external URLs (cached: 2")
 
 
 def test_ttl_decides_whether_an_older_result_is_reused(tmp_path):

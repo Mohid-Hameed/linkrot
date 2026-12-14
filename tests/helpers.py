@@ -1,7 +1,11 @@
+import re
 from pathlib import Path
 
 from linkrot.resolver import Resolution, resolve_internal
 from linkrot.scanner import scan_documents
+from tests.http_server import Handler
+
+_CACHE_COUNTS = re.compile(r"\(cached: (\d+), checked: (\d+)\)")
 
 
 def write_site(root: Path, pages: dict[str, str]) -> None:
@@ -13,3 +17,16 @@ def write_site(root: Path, pages: dict[str, str]) -> None:
 
 def check(root: Path) -> Resolution:
     return resolve_internal(root, scan_documents(root))
+
+
+def hits(path: str) -> list[str]:
+    """The requests the test server has received for `path`."""
+    return [seen for _, seen in Handler.requests if seen == path]
+
+
+def cache_counts(stderr: str) -> tuple[int, int]:
+    """The (cached, checked) pair from the last run summary in `stderr`."""
+    matches = _CACHE_COUNTS.findall(stderr)
+    assert matches, f"no cache counts in: {stderr!r}"
+    cached, checked = matches[-1]
+    return int(cached), int(checked)

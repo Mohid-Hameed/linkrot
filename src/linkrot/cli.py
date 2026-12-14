@@ -133,7 +133,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         problems = len(resolution.findings)
         if args.external:
             try:
-                findings, checked, cached = external_findings(
+                report = external_findings(
                     documents,
                     timeout=args.timeout,
                     per_host=args.per_host,
@@ -145,11 +145,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"linkrot: cache error in {args.cache}: {error}", file=sys.stderr)
                 return 2
             print("\nExternal")
-            print(format_text(findings, args.path))
-            problems += len(findings)
+            print(format_text(report.findings, args.path))
+            problems += len(report.findings)
             external_note = (
-                f"{plural(checked + cached, 'external URL')} checked "
-                f"(cached: {cached}, checked: {checked})"
+                f"{plural(report.checked + report.cached, 'external URL')} "
+                f"(cached: {report.cached}, checked: {report.checked})"
             )
         else:
             external_note = f"{plural(resolution.external_links, 'external link')} not checked"

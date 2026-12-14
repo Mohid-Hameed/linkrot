@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from linkrot.external import UrlCheck
+from linkrot.model import UrlCheck
 
 DEFAULT_TTL_SECONDS = 24 * 60 * 60
 
@@ -35,13 +35,10 @@ class UrlCache:
             # Fail here, where the CLI reports it, rather than mid-run:
             # a foreign "urls" table or a read-only file only errors on first use otherwise.
             self._connection.execute("SELECT url, status, error, checked_at FROM urls LIMIT 0")
-            # BEGIN IMMEDIATE alone succeeds on a read-only file, so attempt a real write.
-            # OR REPLACE because the rollback restores a row that already has this key.
-            self._connection.execute(
-                "INSERT OR REPLACE INTO urls (url, status, error, checked_at) "
-                "VALUES ('', NULL, NULL, 0)"
-            )
-            self._connection.rollback()
+            # Rewriting user_version to its own value is a real write that touches no row,
+            # and fails on a read-only file, where BEGIN IMMEDIATE alone would succeed.
+            (version,) = self._connection.execute("PRAGMA user_version").fetchone()
+            self._connection.execute(f"PRAGMA user_version = {int(version)}")
         except sqlite3.Error:
             self._connection.close()
             raise

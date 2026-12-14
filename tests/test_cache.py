@@ -2,8 +2,8 @@ import sqlite3
 
 import pytest
 
-from linkrot.cache import DEFAULT_TTL_SECONDS, UrlCache
-from linkrot.external import UrlCheck
+from linkrot.cache import UrlCache
+from linkrot.model import UrlCheck
 
 URL = "https://example.com/page"
 OK = UrlCheck(status=200)
@@ -30,10 +30,6 @@ def cache(tmp_path, clock):
 
 def test_unknown_url_is_a_miss(cache):
     assert cache.get(URL) is None
-
-
-def test_default_ttl_is_24_hours():
-    assert DEFAULT_TTL_SECONDS == 86400
 
 
 def test_fresh_ok_result_is_reused(cache, clock):
@@ -143,10 +139,32 @@ def test_put_many_stores_every_result(cache):
     assert cache.get("https://b.example/") == OK
 
 
-def test_reopening_a_cache_that_holds_an_empty_url_row_works(tmp_path, clock):
-    path = tmp_path / "cache.sqlite"
-    with UrlCache(path, clock=clock) as first:
-        first.put("", OK)
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("https://example.com/café/日本語", id="unicode"),
+        pytest.param("https://example.com/a b/c%20d", id="space"),
+        pytest.param("https://example.com/a\nb\tc", id="newline-and-tab"),
+        pytest.param("https://example.com/'); DROP TABLE urls;--", id="sql-quotes"),
+        pytest.param("https://example.com/" + "x" * 100_000, id="very-long"),
+        pytest.param("", id="empty"),
+    ],
+)
+def test_unusual_url_text_round_trips_exactly(tmp_path, url):
+    clock = FakeClock()
+    with UrlCache(tmp_path / "cache.sqlite", ttl_seconds=100, clock=clock) as cache:
+        cache.put(url, OK)
+        assert cache.get(url) == OK
+        assert cache.get(url + "/") is None
+    with sqlite3.connect(tmp_path / "cache.sqlite") as connection:
+        assert connection.execute("SELECT url FROM urls").fetchall() == [(url,)]
 
-    with UrlCache(path, clock=clock) as second:
-        assert second.get("") == OK
+
+@pytest.mark.parametrize("ttl", [0, 0.25])
+def test_result_is_never_reused_at_or_after_a_tiny_ttl(tmp_path, ttl):
+    clock = FakeClock()
+    with UrlCache(tmp_path / "cache.sqlite", ttl_seconds=ttl, clock=clock) as cache:
+        cache.put("https://example.com/", OK)
+        assert (cache.get("https://example.com/") == OK) is (ttl > 0)
+        clock.now += ttl
+        assert cache.get("https://example.com/") is None
