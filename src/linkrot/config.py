@@ -63,11 +63,17 @@ def _count(minimum: int, key: str):
 
 def _seconds(key: str, *, allow_zero: bool):
     def parse(value: object) -> float:
-        valid = _is_number(value) and math.isfinite(value)
-        if not valid or value < 0 or (value == 0 and not allow_zero):
-            bound = "zero or more" if allow_zero else "more than zero"
-            raise ConfigError(f"{key} must be a number of seconds, {bound}")
-        return float(value)
+        bound = "zero or more" if allow_zero else "more than zero"
+        message = f"{key} must be a number of seconds, {bound}"
+        if not _is_number(value):
+            raise ConfigError(message)
+        try:
+            seconds = float(value)
+        except OverflowError as error:  # TOML integers have no size limit.
+            raise ConfigError(message) from error
+        if not math.isfinite(seconds) or seconds < 0 or (seconds == 0 and not allow_zero):
+            raise ConfigError(message)
+        return seconds
 
     return parse
 
@@ -90,7 +96,10 @@ def _read_linkrot_table(pyproject: Path) -> dict | None:
         raise ConfigError(f"{pyproject}: invalid TOML: {error}") from error
     except (OSError, UnicodeDecodeError) as error:
         raise ConfigError(f"{pyproject}: cannot read: {error}") from error
-    table = document.get("tool", {}).get("linkrot")
+    tool = document.get("tool", {})
+    if not isinstance(tool, dict):
+        raise ConfigError(f"{pyproject}: [tool] must be a table")
+    table = tool.get("linkrot")
     if table is None:
         return None
     if not isinstance(table, dict):
