@@ -1,6 +1,8 @@
+import json
 import re
 from pathlib import Path
 
+from linkrot.cli import main
 from linkrot.resolver import Resolution, resolve_internal
 from linkrot.scanner import scan_documents
 from tests.http_server import Handler
@@ -30,3 +32,14 @@ def cache_counts(stderr: str) -> tuple[int, int]:
     assert matches, f"no cache counts in: {stderr!r}"
     cached, checked = matches[-1]
     return int(cached), int(checked)
+
+
+def run_json(capsys, *args):
+    code = main(["check", *args, "--format", "json"])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def run_html(tmp_path, capsys, *args):
+    report = tmp_path / "report.html"
+    code = main(["check", *args, "--html", str(report)])
+    return code, capsys.readouterr(), report.read_text(encoding="utf-8")

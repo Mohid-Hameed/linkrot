@@ -2,19 +2,8 @@ import json
 import re
 
 from linkrot.cli import main
-from tests.helpers import write_site
+from tests.helpers import run_html, write_site
 from tests.test_cli import SAMPLE_SITE
-
-
-def run_json(capsys, *args):
-    code = main(["check", *args, "--format", "json"])
-    return code, json.loads(capsys.readouterr().out)
-
-
-def run_html(tmp_path, capsys, *args):
-    report = tmp_path / "report.html"
-    code = main(["check", *args, "--html", str(report)])
-    return code, capsys.readouterr(), report.read_text(encoding="utf-8")
 
 
 def test_empty_directory_gives_zero_counts_in_json_and_html(tmp_path, capsys):
@@ -136,7 +125,8 @@ def test_file_with_internal_and_external_problems_appears_in_both_sections(
     assert f"{server}/missing" in external_part and f"{server}/missing" not in internal_part
 
 
-def test_relative_html_path_is_announced_exactly_as_given(capsys):
+def test_relative_html_path_is_announced_exactly_as_given(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     code = main(["check", str(SAMPLE_SITE), "--exit-zero", "--html", "report.html"])
 
     assert code == 0

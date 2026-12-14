@@ -1,13 +1,5 @@
-import json
-
-from linkrot.cli import main
-from tests.helpers import write_site
+from tests.helpers import run_json, write_site
 from tests.test_cli import SAMPLE_SITE
-
-
-def run_json(capsys, *args):
-    code = main(["check", *args, "--format", "json"])
-    return code, json.loads(capsys.readouterr().out)
 
 
 def test_sample_site_json_lists_each_finding(capsys):

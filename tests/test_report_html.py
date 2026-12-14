@@ -3,14 +3,8 @@ import re
 
 from linkrot.cli import main
 from linkrot.report_html import format_html
-from tests.helpers import write_site
+from tests.helpers import run_html, write_site
 from tests.test_cli import SAMPLE_SITE
-
-
-def run_html(tmp_path, capsys, *args):
-    report = tmp_path / "report.html"
-    code = main(["check", *args, "--html", str(report)])
-    return code, capsys.readouterr(), report.read_text(encoding="utf-8")
 
 
 def test_sample_site_report_is_written_and_announced(tmp_path, capsys):
