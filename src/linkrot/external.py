@@ -9,7 +9,7 @@ from http.client import HTTPException, InvalidURL
 from urllib.parse import urlsplit
 
 from linkrot.cache import UrlCache
-from linkrot.model import Document, Finding, Link, UrlCheck
+from linkrot.model import EXTERNAL_KIND, Document, Finding, Link, UrlCheck
 
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
@@ -173,7 +173,7 @@ def _external_url(target: str) -> str | None:
 def _malformed_finding(document: Document, link: Link, error: ValueError) -> Finding | None:
     """A finding for an unparsable http(s) or protocol-relative link; None for other targets."""
     if link.target.lstrip().lower().startswith(("http:", "https:", "//")):
-        return Finding(document.path, link.line, f"external {error}", link.target)
+        return Finding(document.path, link.line, EXTERNAL_KIND, link.target, str(error))
     return None
 
 
@@ -250,6 +250,8 @@ def external_findings(
         check = checks[url]
         if not check.ok:
             reason = check.error if check.error is not None else check.status
-            findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
+            findings.append(
+                Finding(document.path, link.line, EXTERNAL_KIND, link.target, str(reason))
+            )
     findings.sort(key=lambda finding: (finding.path, finding.line))
     return ExternalReport(findings, checked=len(fresh_checks), cached=cached_count)

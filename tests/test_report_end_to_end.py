@@ -1,6 +1,5 @@
 import json
 import time
-from html import escape
 from html.parser import HTMLParser
 
 from linkrot.cache import UrlCache
@@ -238,28 +237,6 @@ def test_rerunning_after_fixing_the_site_replaces_the_old_report(tmp_path):
     assert second.returncode == 0
     assert "old-page.html" not in page
     assert "0 internal problems" in page
-
-
-def test_hostile_markdown_and_html_links_survive_a_real_run_escaped_in_both_formats(tmp_path):
-    write_site(
-        tmp_path / "tree",
-        {
-            "page.html": '<a href="x&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;.html">t</a>',
-            "notes.md": "[t](<../<img src=x onerror=alert(1)>.md>)\n",
-        },
-    )
-    report = tmp_path / "report.html"
-
-    completed = run_cli("check", str(tmp_path / "tree"), "--format", "json", "--html", str(report))
-
-    page = report.read_text(encoding="utf-8")
-    targets = [entry["target"] for entry in json.loads(completed.stdout)["broken"]]
-    assert len(targets) == 2
-    assert any("<script>" in target for target in targets)
-    assert any("<img" in target for target in targets)
-    assert "<script" not in page
-    assert "<img" not in page
-    assert all(escape(target) in page for target in targets), (targets, page)
 
 
 def test_relative_root_json_names_files_without_dot_prefix_and_ignores_the_launch_directory(

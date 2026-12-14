@@ -21,13 +21,13 @@ def format_text(findings: list[Finding], root: Path) -> str:
     lines = []
     for finding in findings:
         shown = display_path(finding.path, resolved_root)
-        lines.append(f"{shown}:{finding.line}  {finding.kind}  {finding.target}")
+        lines.append(f"{shown}:{finding.line}  {finding.label}  {finding.target}")
 
     if not findings:
         lines.append("no problems")
         return "\n".join(lines)
 
-    counts = Counter(finding.kind for finding in findings)
+    counts = Counter(finding.label for finding in findings)
     breakdown = ", ".join(plural(count, kind) for kind, count in counts.items())
     lines.append(f"{plural(len(findings), 'problem')} ({breakdown})")
     return "\n".join(lines)

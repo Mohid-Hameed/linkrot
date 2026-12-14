@@ -1,11 +1,18 @@
 import json
+import os
 import re
 from pathlib import Path
+
+import pytest
 
 from linkrot.cli import main
 from linkrot.resolver import Resolution, resolve_internal
 from linkrot.scanner import scan_documents
 from tests.http_server import Handler
+
+needs_permissions = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs permission enforcement"
+)
 
 _CACHE_COUNTS = re.compile(r"\(cached: (\d+), checked: (\d+)\)")
 

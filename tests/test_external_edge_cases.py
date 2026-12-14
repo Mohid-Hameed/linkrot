@@ -54,13 +54,13 @@ def test_many_urls_with_few_workers_all_report_in_link_order(server):
 @pytest.mark.parametrize("value", [0, -3])
 def test_non_positive_pool_sizes_still_finish(server, option, value):
     findings, _ = findings_for([f"{server}/gone", f"{server}/ok"], **{option: value})
-    assert [finding.kind for finding in findings] == ["external 404"]
+    assert [finding.label for finding in findings] == ["external 404"]
 
 
 def test_uppercase_scheme_and_empty_path_are_checked(server):
     root = server.replace("http://", "HTTP://")
     findings, _ = findings_for([f"{root}/gone", root])
-    assert [finding.kind for finding in findings] == ["external 404", "external 404"]
+    assert [finding.label for finding in findings] == ["external 404", "external 404"]
 
 
 @pytest.mark.parametrize("suffix", ["/has space", "/café", ":notaport/x", "/a\tb"])
@@ -68,7 +68,7 @@ def test_unusual_url_text_gives_a_finding_or_pass_not_a_crash(server, suffix):
     base = server if suffix.startswith("/") else "http://127.0.0.1"
     findings, checked = findings_for([base + suffix])
     assert checked == 1
-    assert all(finding.kind.startswith("external ") for finding in findings)
+    assert all(finding.label.startswith("external ") for finding in findings)
 
 
 def test_external_flag_with_no_external_links_reports_zero_and_exits_zero(tmp_path, capsys):
@@ -86,6 +86,7 @@ def test_protocol_relative_links_are_checked_over_https_and_counted(server):
     findings, checked = findings_for([f"//{host}/gone", "//[::1/x"])
     assert checked == 1
     assert [finding.line for finding in findings] == [1, 2]
-    assert findings[0].kind.startswith("external ")
+    assert findings[0].kind == "external"
+    assert findings[0].detail
     assert findings[0].target == f"//{host}/gone"
     assert [request for request in Handler.requests if request[1] == "/gone"] == []
