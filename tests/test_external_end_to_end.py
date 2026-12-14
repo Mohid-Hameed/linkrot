@@ -42,7 +42,7 @@ def test_mixed_site_prints_internal_first_then_external_section(tmp_path, server
         "index.html:3  external 404  " + f"{server}/gone",
         "2 problems (2 external 404s)",
     ]
-    assert "2 files scanned, 2 external URLs checked" in completed.stderr
+    assert "2 files scanned, 2 external URLs" in completed.stderr
 
 
 def test_links_in_code_fences_are_never_requested(tmp_path, server):

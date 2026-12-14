@@ -14,7 +14,8 @@ def findings_for(targets, **options):
         Path("page.html"), [Link(target, number) for number, target in enumerate(targets, 1)]
     )
     settings = {"timeout": 5.0, "per_host": 2, "workers": 4, "budget": RetryBudget(0)} | options
-    return external_findings([document], **settings)
+    report = external_findings([document], **settings)
+    return report.findings, report.checked
 
 
 def test_same_url_on_many_lines_is_requested_once_and_reported_per_line(server):
@@ -74,7 +75,7 @@ def test_external_flag_with_no_external_links_reports_zero_and_exits_zero(tmp_pa
     write_site(tmp_path, {"index.html": '<a href="#top">x</a><h1 id="top">t</h1>'})
     assert main(["check", str(tmp_path), "--external"]) == 0
     captured = capsys.readouterr()
-    assert "0 external URLs checked" in captured.err
+    assert "0 external URLs" in captured.err
     assert "External" in captured.out
 
 

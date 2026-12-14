@@ -80,9 +80,43 @@ index.html:2  external 404  http://127.0.0.1:52817/gone
 - The `#fragment` is not sent to the server and is not checked, so links that differ only by fragment are one request.
 - Failures are reported as `external <status>` (for example `external 404`) or with the error text (`external timed out`).
 
+### Caching
+
+With `--external`, results are kept in a SQLite file so repeat runs skip URLs that were checked recently. The file is `.linkrot-cache.sqlite` in the current directory unless `--cache PATH` says otherwise; `--no-cache` neither reads nor writes it. Nothing is created without `--external`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--cache PATH` | `.linkrot-cache.sqlite` | SQLite file for external results |
+| `--no-cache` | off | Do not read or write the cache |
+| `--cache-ttl` | 24h | How long a successful result is reused (`90`, `90s`, `30m`, `24h`, `7d`) |
+
+Only successful results are reused. A failed check is stored but always requested again, so a link that has been fixed clears on the next run. Results are saved while the run progresses, so an interrupted run keeps the URLs it had finished. The stderr summary shows how many URLs came from the cache:
+
+```
+uv run python scripts/demo_cache.py
+```
+
+The demo checks three URLs twice against a localhost server. The second run reuses the two working URLs and requests the missing one again (the port differs on each run):
+
+```
+--- run 1 ---
+no problems
+
+External
+index.html:3  external 404  http://127.0.0.1:52817/gone
+1 problem (1 external 404)
+1 file scanned, 3 external URLs (cached: 0, checked: 3), 0 ignored
+--- run 2 ---
+no problems
+
+External
+index.html:3  external 404  http://127.0.0.1:52817/gone
+1 problem (1 external 404)
+1 file scanned, 3 external URLs (cached: 2, checked: 1), 0 ignored
+```
+
 ### Limits
 
-- External results are not cached yet.
 - Markdown headings are found by line patterns, not a full CommonMark parser. Headings written as raw HTML (`<h2>`) are not anchors unless they carry an `id`, and indented code blocks are not recognised.
 - Links to non-HTML files (images, CSS, PDFs) are checked for existence only; a `#fragment` on them is not checked.
 - A link that escapes the scanned directory, or a path the filesystem rejects, is reported as a broken link.

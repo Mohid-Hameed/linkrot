@@ -6,6 +6,12 @@ import pytest
 from tests.http_server import Handler
 
 
+@pytest.fixture(autouse=True)
+def isolated_cwd(tmp_path_factory, monkeypatch):
+    """Keep the default .linkrot-cache.sqlite out of the repo and out of other tests."""
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
+
+
 @pytest.fixture
 def server():
     Handler.requests = []

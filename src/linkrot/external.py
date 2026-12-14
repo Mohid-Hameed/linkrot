@@ -2,32 +2,21 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from http.client import HTTPException, InvalidURL
 from urllib.parse import urlsplit
 
-from linkrot.model import Document, Finding, Link
+from linkrot.cache import UrlCache
+from linkrot.model import Document, Finding, Link, UrlCheck
 
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
 USER_AGENT = "linkrot"
 RETRY_BACKOFF_SECONDS = 0.5
-
-
-@dataclass(frozen=True)
-class UrlCheck:
-    """Outcome of one URL check: an HTTP status, or an error when no response arrived."""
-
-    status: int | None = None
-    error: str | None = None
-    # True only for failures that may succeed on another attempt (timeouts, connection errors).
-    transient: bool = False
-
-    @property
-    def ok(self) -> bool:
-        # A 3xx that reaches the caller is a redirect urllib could not follow (no Location).
-        return self.error is None and self.status is not None and self.status < 300
+# Results are saved in groups so a long run pays for few disk syncs but loses little on a crash.
+CACHE_WRITE_BATCH = 50
 
 
 class _RedirectLimitExceeded(Exception):
@@ -125,8 +114,12 @@ def check_urls(
     workers: int = 8,
     budget: RetryBudget,
     backoff: float = RETRY_BACKOFF_SECONDS,
+    on_result: Callable[[str, UrlCheck], None] | None = None,
 ) -> dict[str, UrlCheck]:
-    """Check each distinct URL, running at most `per_host` requests at once per host."""
+    """Check each distinct URL, running at most `per_host` requests at once per host.
+
+    `on_result` is called in the calling thread as each URL finishes, in completion order.
+    """
     unique_urls = list(dict.fromkeys(urls))
     host_slots = {
         host: threading.Semaphore(max(per_host, 1))
@@ -146,9 +139,20 @@ def check_urls(
             attempt += 1
             time.sleep(backoff * attempt)
 
+    checks: dict[str, UrlCheck] = {}
     with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
-        checks = list(pool.map(check_with_retries, unique_urls))
-    return dict(zip(unique_urls, checks, strict=True))
+        futures = {pool.submit(check_with_retries, url): url for url in unique_urls}
+        try:
+            for future in as_completed(futures):
+                url = futures[future]
+                checks[url] = future.result()
+                if on_result is not None:
+                    on_result(url, checks[url])
+        except BaseException:
+            # Leaving the pool otherwise waits for every queued URL, which stalls Ctrl-C.
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    return {url: checks[url] for url in unique_urls}
 
 
 def _external_url(target: str) -> str | None:
@@ -173,6 +177,15 @@ def _malformed_finding(document: Document, link: Link, error: ValueError) -> Fin
     return None
 
 
+@dataclass(frozen=True)
+class ExternalReport:
+    findings: list[Finding]
+    # URLs requested over the network in this run.
+    checked: int
+    # URLs answered from the cache without a request.
+    cached: int
+
+
 def external_findings(
     documents: list[Document],
     *,
@@ -180,8 +193,13 @@ def external_findings(
     per_host: int,
     workers: int,
     budget: RetryBudget,
-) -> tuple[list[Finding], int]:
-    """Check every http(s) link in `documents`; return the failures and the distinct URL count."""
+    cache: UrlCache | None = None,
+) -> ExternalReport:
+    """Check every http(s) link in `documents`.
+
+    Results are written to `cache` while the run progresses, so an interrupted run
+    keeps what it had finished.
+    """
     # Fragments are not sent to servers, so URLs differing only by fragment are one request.
     to_check: list[tuple[Document, Link, str]] = []
     findings: list[Finding] = []
@@ -196,17 +214,42 @@ def external_findings(
                 continue
             if url is not None:
                 to_check.append((document, link, url))
-    checks = check_urls(
-        [url for _, _, url in to_check],
-        timeout=timeout,
-        per_host=per_host,
-        workers=workers,
-        budget=budget,
-    )
+    unique_urls = list(dict.fromkeys(url for _, _, url in to_check))
+    checks: dict[str, UrlCheck] = {}
+    if cache is not None:
+        for url in unique_urls:
+            cached_check = cache.get(url)
+            if cached_check is not None:
+                checks[url] = cached_check
+    cached_count = len(checks)
+    unsaved: dict[str, UrlCheck] = {}
+
+    def save_unsaved() -> None:
+        if cache is not None and unsaved:
+            cache.put_many(unsaved)
+            unsaved.clear()
+
+    def record(url: str, check: UrlCheck) -> None:
+        unsaved[url] = check
+        if len(unsaved) >= CACHE_WRITE_BATCH:
+            save_unsaved()
+
+    try:
+        fresh_checks = check_urls(
+            [url for url in unique_urls if url not in checks],
+            timeout=timeout,
+            per_host=per_host,
+            workers=workers,
+            budget=budget,
+            on_result=record,
+        )
+    finally:
+        save_unsaved()
+    checks.update(fresh_checks)
     for document, link, url in to_check:
         check = checks[url]
         if not check.ok:
             reason = check.error if check.error is not None else check.status
             findings.append(Finding(document.path, link.line, f"external {reason}", link.target))
     findings.sort(key=lambda finding: (finding.path, finding.line))
-    return findings, len(checks)
+    return ExternalReport(findings, checked=len(fresh_checks), cached=cached_count)
