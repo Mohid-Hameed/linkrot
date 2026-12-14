@@ -10,6 +10,7 @@ from pathlib import Path
 from linkrot import __version__
 from linkrot.cache import DEFAULT_TTL_SECONDS, UrlCache
 from linkrot.external import RetryBudget, external_findings
+from linkrot.report_json import format_json
 from linkrot.report_text import format_text, plural
 from linkrot.resolver import resolve_internal
 from linkrot.scanner import scan_documents
@@ -97,6 +98,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="how long a successful external result is reused, e.g. 90s, 30m, 24h, 7d "
         "(default: 24h)",
     )
+    check.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="report format on stdout (default: text)",
+    )
     cache_choice = check.add_mutually_exclusive_group()
     cache_choice.add_argument(
         "--cache",
@@ -129,7 +136,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     with cache_context as cache:
         resolution = resolve_internal(args.path, documents)
-        print(format_text(resolution.findings, args.path))
+        as_json = args.format == "json"
+        if not as_json:
+            print(format_text(resolution.findings, args.path))
+        all_findings = list(resolution.findings)
         problems = len(resolution.findings)
         if args.external:
             try:
@@ -144,8 +154,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             except sqlite3.Error as error:
                 print(f"linkrot: cache error in {args.cache}: {error}", file=sys.stderr)
                 return 2
-            print("\nExternal")
-            print(format_text(report.findings, args.path))
+            if not as_json:
+                print("\nExternal")
+                print(format_text(report.findings, args.path))
+            all_findings.extend(report.findings)
             problems += len(report.findings)
             external_note = (
                 f"{plural(report.checked + report.cached, 'external URL')} "
@@ -153,6 +165,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             external_note = f"{plural(resolution.external_links, 'external link')} not checked"
+    if as_json:
+        print(format_json(len(documents), all_findings, args.path))
     print(
         f"{plural(len(documents), 'file')} scanned, {external_note}, "
         f"{resolution.ignored_links} ignored",
