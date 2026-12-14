@@ -114,6 +114,14 @@ def test_config_can_turn_external_checks_on(tmp_path, capsys, server):
     assert "1 external URL " in capsys.readouterr().err
 
 
+def test_no_external_flag_overrides_config_and_makes_no_requests(tmp_path, capsys, server):
+    write_config(tmp_path, "external = true\nretries = 0")
+    write_site(tmp_path / "site", {"index.html": f'<a href="{server}/ok">a</a>'})
+    assert main(["check", str(tmp_path / "site"), "--no-external", "--no-cache"]) == 0
+    assert hits("/ok") == []
+    assert "1 external link not checked" in capsys.readouterr().err
+
+
 def test_ignored_external_url_is_never_requested(tmp_path, capsys, server):
     write_site(
         tmp_path,

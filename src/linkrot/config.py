@@ -8,6 +8,8 @@ from pathlib import Path
 from linkrot.cache import DEFAULT_TTL_SECONDS
 
 PYPROJECT_NAME = "pyproject.toml"
+# A checkout root; settings from folders above it belong to some other project.
+REPOSITORY_MARKERS = (".git", ".hg")
 
 
 class ConfigError(ValueError):
@@ -111,7 +113,8 @@ def find_config(start: Path) -> tuple[Path, dict] | None:
     """Return the nearest pyproject.toml at or above `start` that has a [tool.linkrot] table.
 
     A pyproject.toml without the table is skipped so that an unrelated project file in a
-    subdirectory does not hide the settings of the repository around it.
+    subdirectory does not hide the settings of the repository around it. The search stops
+    after the first directory that holds a `.git` or `.hg` entry.
     """
     start = start.resolve()
     directory = start if start.is_dir() else start.parent
@@ -121,6 +124,8 @@ def find_config(start: Path) -> tuple[Path, dict] | None:
             table = _read_linkrot_table(pyproject)
             if table is not None:
                 return pyproject, table
+        if any((candidate / marker).exists() for marker in REPOSITORY_MARKERS):
+            return None
     return None
 
 

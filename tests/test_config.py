@@ -160,3 +160,21 @@ def test_linkrot_that_is_not_a_table_raises_a_config_error(tmp_path):
     write_pyproject(tmp_path, '[tool]\nlinkrot = "x"\n')
     with pytest.raises(ConfigError, match="must be a table"):
         load_settings(tmp_path)
+
+
+def test_search_stops_at_a_git_directory(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[tool.linkrot]\nretries = 3\n", encoding="utf-8")
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    site = checkout / "site"
+    site.mkdir()
+    assert find_config(site) is None
+    assert load_settings(site) == Settings()
+
+
+def test_config_in_the_directory_with_the_marker_is_still_found(tmp_path):
+    (tmp_path / ".hg").mkdir()
+    (tmp_path / "pyproject.toml").write_text("[tool.linkrot]\nretries = 3\n", encoding="utf-8")
+    site = tmp_path / "site"
+    site.mkdir()
+    assert load_settings(site).retries == 3

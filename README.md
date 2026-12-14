@@ -16,7 +16,7 @@ index.html:13  broken anchor  guide.html#instal
 ignored: 1
 ```
 
-Each problem is one `path:line  kind  target` line, with the path relative to the scanned directory. The next line summarizes the counts, or says `no problems`. An `ignored: N` line follows when `ignore` patterns skipped links; here `samples/site/pyproject.toml` ignores the link to `missing.html` (see [Configuration](#configuration)). A second summary goes to stderr (`3 files scanned, 1 external link not checked, 1 ignored`); its `ignored` count covers only the skipped schemes (`mailto:`, `tel:`, `javascript:`, `data:`).
+Each problem is one `path:line  kind  target` line, with the path relative to the scanned directory. The next line summarizes the counts, or says `no problems`. An `ignored: N` line follows when `ignore` patterns skipped links; here `samples/site/pyproject.toml` ignores the link to `missing.html` (see [Configuration](#configuration)). A second summary goes to stderr (`3 files scanned, 1 external link not checked, 1 skipped`); its `skipped` count covers the skipped schemes (`mailto:`, `tel:`, `javascript:`, `data:`).
 
 ### Exit codes
 
@@ -108,7 +108,7 @@ index.html:2  external 404  http://127.0.0.1:52817/gone
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--external` | off | Check `http(s)` links after the internal pass |
+| `--external` / `--no-external` | off | Check `http(s)` links after the internal pass |
 | `--timeout` | 10 | Seconds to wait for each request |
 | `--per-host` | 2 | Requests allowed at once to one host |
 | `--workers` | 8 | Size of the thread pool |
@@ -144,19 +144,19 @@ no problems
 External
 index.html:3  external 404  http://127.0.0.1:52817/gone
 1 problem (1 external 404)
-1 file scanned, 3 external URLs (cached: 0, checked: 3), 0 ignored
+1 file scanned, 3 external URLs (cached: 0, checked: 3), 0 skipped
 --- run 2 ---
 no problems
 
 External
 index.html:3  external 404  http://127.0.0.1:52817/gone
 1 problem (1 external 404)
-1 file scanned, 3 external URLs (cached: 2, checked: 1), 0 ignored
+1 file scanned, 3 external URLs (cached: 2, checked: 1), 0 skipped
 ```
 
 ### Configuration
 
-Settings can live in the repository. linkrot looks for a `pyproject.toml` with a `[tool.linkrot]` table, starting in the scanned directory and walking up through its parents; the first file that has the table is used. `samples/site/pyproject.toml` is an example:
+Settings can live in the repository. linkrot looks for a `pyproject.toml` with a `[tool.linkrot]` table, starting in the scanned directory and walking up through its parents; the first file that has the table is used. The search stops at the first directory that contains `.git` or `.hg`, so a config above the checkout (a home directory, a monorepo parent) is never picked up. `samples/site/pyproject.toml` is an example:
 
 ```toml
 [tool.linkrot]
@@ -167,7 +167,7 @@ ignore = ["missing\\.html"]
 | --- | --- | --- |
 | `ignore` | list of regexes | Links whose raw `href` matches (`re.search`) are skipped, internal and external |
 | `exclude` | list of globs | Files not to scan, matched against the path relative to the scanned directory; `*` also crosses directories, so `drafts/*` skips a tree |
-| `external` | boolean | Same as `--external` |
+| `external` | boolean | Same as `--external`; `--no-external` turns it off for one run |
 | `per_host` | integer | Same as `--per-host` |
 | `retries` | integer | Same as `--retries` |
 | `timeout` | number | Same as `--timeout`, in seconds |

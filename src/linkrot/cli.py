@@ -55,9 +55,10 @@ def _count_at_least(minimum: int, name: str) -> Callable[[str], int]:
 def _add_network_options(check: argparse.ArgumentParser) -> None:
     check.add_argument(
         "--external",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=None,
-        help="after the internal pass, check http(s) links over the network",
+        help="after the internal pass, check http(s) links over the network "
+        "(--no-external overrides external = true in pyproject.toml)",
     )
     check.add_argument(
         "--timeout", type=_positive_seconds, help="seconds per request (default: 10)"
@@ -235,7 +236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return status
     print(
         f"{plural(len(documents), 'file')} scanned, {external_note}, "
-        f"{resolution.ignored_links} ignored",
+        f"{resolution.ignored_links} skipped",
         file=sys.stderr,
     )
     return 1 if findings and not args.exit_zero else 0

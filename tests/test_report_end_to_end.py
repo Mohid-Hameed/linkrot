@@ -112,7 +112,7 @@ def test_json_and_text_describe_the_same_findings_for_a_mixed_site_and_docs_tree
         "by_kind": {"broken link": 4, "broken anchor": 1, "missing heading": 2},
         "ignored": 0,
     }
-    assert as_json.stderr.strip().endswith("0 ignored")
+    assert as_json.stderr.strip().endswith("0 skipped")
 
 
 def test_documented_html_command_prints_the_announcement_and_exits_zero(tmp_path):

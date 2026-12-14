@@ -93,7 +93,7 @@ def test_sample_site_via_real_program_prints_broken_anchor():
         "1 problem (1 broken anchor)",
         "ignored: 1",
     ]
-    assert "1 external link not checked, 1 ignored" in completed.stderr
+    assert "1 external link not checked, 1 skipped" in completed.stderr
 
 
 def test_relative_root_argument_gives_same_paths(tmp_path):
