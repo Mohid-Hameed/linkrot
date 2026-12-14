@@ -8,13 +8,14 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from linkrot import __version__
-from linkrot.cache import DEFAULT_TTL_SECONDS, UrlCache
+from linkrot.cache import UrlCache
+from linkrot.config import ConfigError, load_settings, merge_settings
 from linkrot.external import RetryBudget, external_findings
 from linkrot.model import Document, Finding
 from linkrot.report_html import format_html
 from linkrot.report_json import format_json
 from linkrot.report_text import format_text, plural
-from linkrot.resolver import resolve_internal
+from linkrot.resolver import compile_ignore, resolve_internal
 from linkrot.scanner import scan_documents
 
 DEFAULT_CACHE_PATH = ".linkrot-cache.sqlite"
@@ -55,15 +56,15 @@ def _add_network_options(check: argparse.ArgumentParser) -> None:
     check.add_argument(
         "--external",
         action="store_true",
+        default=None,
         help="after the internal pass, check http(s) links over the network",
     )
     check.add_argument(
-        "--timeout", type=_positive_seconds, default=10.0, help="seconds per request (default: 10)"
+        "--timeout", type=_positive_seconds, help="seconds per request (default: 10)"
     )
     check.add_argument(
         "--per-host",
         type=_count_at_least(1, "per-host"),
-        default=2,
         help="concurrent requests allowed per host (default: 2)",
     )
     check.add_argument(
@@ -75,7 +76,6 @@ def _add_network_options(check: argparse.ArgumentParser) -> None:
     check.add_argument(
         "--retries",
         type=_count_at_least(0, "retries"),
-        default=10,
         help="retries shared by the whole run, for timeouts, connection errors, 429 and 5xx "
         "(default: 10)",
     )
@@ -85,7 +85,6 @@ def _add_cache_options(check: argparse.ArgumentParser) -> None:
     check.add_argument(
         "--cache-ttl",
         type=_duration_seconds,
-        default=DEFAULT_TTL_SECONDS,
         metavar="DURATION",
         help="how long a successful external result is reused, e.g. 90s, 30m, 24h, 7d "
         "(default: 24h)",
@@ -123,6 +122,16 @@ def _add_report_options(check: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_ignore_option(check: argparse.ArgumentParser) -> None:
+    check.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        metavar="REGEX",
+        help="skip links whose href matches REGEX; repeatable, added to [tool.linkrot] ignore",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="linkrot",
@@ -133,17 +142,18 @@ def build_parser() -> argparse.ArgumentParser:
     check = subcommands.add_parser("check", help="scan a directory for links")
     check.add_argument("path", type=Path, help="built site directory")
     _add_report_options(check)
+    _add_ignore_option(check)
     _add_network_options(check)
     _add_cache_options(check)
     return parser
 
 
 def emit_reports(
-    args: argparse.Namespace, documents: list[Document], findings: list[Finding]
+    args: argparse.Namespace, documents: list[Document], findings: list[Finding], ignored: int = 0
 ) -> int:
     """Print the JSON report and write the HTML file; returns 2 when the file cannot be written."""
     if args.format == "json":
-        print(format_json(len(documents), findings, args.path))
+        print(format_json(len(documents), findings, args.path, ignored))
     if args.html is None:
         return 0
     try:
@@ -163,31 +173,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"linkrot: not a directory: {args.path}", file=sys.stderr)
         return 2
     try:
-        documents = scan_documents(args.path)
+        settings = merge_settings(
+            load_settings(args.path),
+            ignore=args.ignore,
+            external=args.external,
+            per_host=args.per_host,
+            retries=args.retries,
+            timeout=args.timeout,
+            cache_ttl=args.cache_ttl,
+        )
+        ignore = compile_ignore(settings.ignore)
+    except ConfigError as error:
+        print(f"linkrot: {error}", file=sys.stderr)
+        return 2
+    except re.error as error:
+        print(f"linkrot: invalid --ignore regex: {error}", file=sys.stderr)
+        return 2
+    try:
+        documents = scan_documents(args.path, settings.exclude)
     except OSError as error:
         print(f"linkrot: cannot read {error.filename}: {error.strerror}", file=sys.stderr)
         return 2
-    use_cache = args.external and not args.no_cache
+    use_cache = settings.external and not args.no_cache
     try:
-        cache_context = UrlCache(args.cache, args.cache_ttl) if use_cache else nullcontext()
+        cache_context = UrlCache(args.cache, settings.cache_ttl) if use_cache else nullcontext()
     except sqlite3.Error as error:
         print(f"linkrot: cannot open cache {args.cache}: {error}", file=sys.stderr)
         return 2
     as_text = args.format == "text"
     with cache_context as cache:
-        resolution = resolve_internal(args.path, documents)
+        resolution = resolve_internal(args.path, documents, ignore)
         if as_text:
-            print(format_text(resolution.findings, args.path))
+            print(format_text(resolution.findings, args.path, resolution.ignored_by_pattern))
         findings = list(resolution.findings)
-        if args.external:
+        if settings.external:
             try:
                 report = external_findings(
                     documents,
-                    timeout=args.timeout,
-                    per_host=args.per_host,
+                    timeout=settings.timeout,
+                    per_host=settings.per_host,
                     workers=args.workers,
-                    budget=RetryBudget(args.retries),
+                    budget=RetryBudget(settings.retries),
                     cache=cache,
+                    ignore=ignore,
                 )
             except sqlite3.Error as error:
                 print(f"linkrot: cache error in {args.cache}: {error}", file=sys.stderr)
@@ -202,7 +230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             external_note = f"{plural(resolution.external_links, 'external link')} not checked"
-    status = emit_reports(args, documents, findings)
+    status = emit_reports(args, documents, findings, resolution.ignored_by_pattern)
     if status:
         return status
     print(

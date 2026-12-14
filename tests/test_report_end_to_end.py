@@ -110,6 +110,7 @@ def test_json_and_text_describe_the_same_findings_for_a_mixed_site_and_docs_tree
     assert report["summary"] == {
         "problems": len(report["broken"]),
         "by_kind": {"broken link": 4, "broken anchor": 1, "missing heading": 2},
+        "ignored": 0,
     }
     assert as_json.stderr.strip().endswith("0 ignored")
 

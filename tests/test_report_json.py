@@ -27,7 +27,7 @@ def test_sample_site_json_lists_each_finding(capsys):
                 "detail": "target page has no element with this id or name",
             },
         ],
-        "summary": {"problems": 2, "by_kind": {"broken link": 1, "broken anchor": 1}},
+        "summary": {"problems": 2, "by_kind": {"broken link": 1, "broken anchor": 1}, "ignored": 0},
     }
 
 
@@ -37,7 +37,11 @@ def test_clean_site_json_is_empty_and_exits_zero(tmp_path, capsys):
     code, report = run_json(capsys, str(tmp_path))
 
     assert code == 0
-    assert report == {"scanned": 1, "broken": [], "summary": {"problems": 0, "by_kind": {}}}
+    assert report == {
+        "scanned": 1,
+        "broken": [],
+        "summary": {"problems": 0, "by_kind": {}, "ignored": 0},
+    }
 
 
 def test_json_with_exit_zero_still_reports_problems(capsys):
@@ -63,7 +67,11 @@ def test_empty_directory_gives_zero_counts(tmp_path, capsys):
     code, report = run_json(capsys, str(tmp_path))
 
     assert code == 0
-    assert report == {"scanned": 0, "broken": [], "summary": {"problems": 0, "by_kind": {}}}
+    assert report == {
+        "scanned": 0,
+        "broken": [],
+        "summary": {"problems": 0, "by_kind": {}, "ignored": 0},
+    }
 
 
 def test_unicode_and_spaces_round_trip_exactly(tmp_path, capsys):
@@ -85,7 +93,7 @@ def test_thousands_of_findings_keep_count_and_order(tmp_path, capsys):
     code, report = run_json(capsys, str(tmp_path))
 
     assert code == 1
-    assert report["summary"] == {"problems": count, "by_kind": {"broken link": count}}
+    assert report["summary"] == {"problems": count, "by_kind": {"broken link": count}, "ignored": 0}
     assert [entry["line"] for entry in report["broken"]] == list(range(1, count + 1))
     assert [entry["target"] for entry in report["broken"]][:2] == [
         "missing-0.html",
