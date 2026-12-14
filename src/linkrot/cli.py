@@ -10,6 +10,7 @@ from pathlib import Path
 from linkrot import __version__
 from linkrot.cache import DEFAULT_TTL_SECONDS, UrlCache
 from linkrot.external import RetryBudget, external_findings
+from linkrot.report_html import format_html
 from linkrot.report_json import format_json
 from linkrot.report_text import format_text, plural
 from linkrot.resolver import resolve_internal
@@ -104,6 +105,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="text",
         help="report format on stdout (default: text)",
     )
+    check.add_argument(
+        "--html",
+        type=Path,
+        metavar="PATH",
+        help="also write a single-file HTML report to PATH",
+    )
     cache_choice = check.add_mutually_exclusive_group()
     cache_choice.add_argument(
         "--cache",
@@ -167,6 +174,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             external_note = f"{plural(resolution.external_links, 'external link')} not checked"
     if as_json:
         print(format_json(len(documents), all_findings, args.path))
+    if args.html is not None:
+        try:
+            args.html.write_text(
+                format_html(len(documents), all_findings, args.path), encoding="utf-8"
+            )
+        except OSError as error:
+            print(f"linkrot: cannot write {args.html}: {error.strerror}", file=sys.stderr)
+            return 2
+        # stdout carries the JSON document when --format json is used.
+        print(f"report written: {args.html}", file=sys.stderr if as_json else sys.stdout)
     print(
         f"{plural(len(documents), 'file')} scanned, {external_note}, "
         f"{resolution.ignored_links} ignored",

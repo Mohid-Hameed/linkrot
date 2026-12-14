@@ -15,7 +15,7 @@ _INTERNAL_DETAIL = {
 }
 
 
-def _finding_fields(finding: Finding, resolved_root: Path) -> dict[str, str | int]:
+def finding_fields(finding: Finding, resolved_root: Path) -> dict[str, str | int]:
     # External findings carry their reason ("404", "timed out") after the "external " prefix.
     if finding.kind.startswith(EXTERNAL_PREFIX):
         kind = "external"
@@ -35,7 +35,7 @@ def _finding_fields(finding: Finding, resolved_root: Path) -> dict[str, str | in
 def format_json(scanned: int, findings: list[Finding], root: Path) -> str:
     """One JSON object: files scanned, every finding, and counts per kind."""
     resolved_root = root.resolve()
-    broken = [_finding_fields(finding, resolved_root) for finding in findings]
+    broken = [finding_fields(finding, resolved_root) for finding in findings]
     by_kind = Counter(str(entry["kind"]) for entry in broken)
     report = {
         "scanned": scanned,
