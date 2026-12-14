@@ -28,6 +28,52 @@ Each problem is one `path:line  kind  target` line, with the path relative to th
 
 `--exit-zero` still prints every problem; it only changes the exit status to 0 when problems are found. Errors with exit code 2 are not affected by it.
 
+### Reports
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--format {text,json}` | `text` | Format of the report on stdout |
+| `--html PATH` | off | Also write a single-file HTML report to `PATH` |
+
+`--format json` prints one JSON object instead of the text report:
+
+```
+uv run linkrot check samples/site --format json --exit-zero
+```
+
+```json
+{
+  "scanned": 3,
+  "broken": [
+    {
+      "file": "index.html",
+      "line": 12,
+      "kind": "broken link",
+      "target": "missing.html",
+      "detail": "target file not found"
+    },
+    {
+      "file": "index.html",
+      "line": 13,
+      "kind": "broken anchor",
+      "target": "guide.html#instal",
+      "detail": "target page has no element with this id or name"
+    }
+  ],
+  "summary": {
+    "problems": 2,
+    "by_kind": {
+      "broken link": 1,
+      "broken anchor": 1
+    }
+  }
+}
+```
+
+`kind` is `broken link`, `broken anchor`, `missing heading` or `external`. For external findings `detail` is the HTTP status or the error text (`404`, `timed out`); for the others it says what was not found. With `--format json` only the JSON goes to stdout. The run summary and the `report written` line go to stderr, so the output can be piped to `jq`. The exit codes below apply to both formats.
+
+`--html PATH` writes one self-contained page: inline CSS, no scripts, fonts or other files. It has a summary bar, then an internal and an external section with the findings grouped by source file. It prints `report written: PATH`. A `PATH` that cannot be written exits with code 2.
+
 ### What is checked
 
 - `a[href]`, `img[src]` and `link[href]` in `.html` and `.htm` files, with `id` and `name` attributes as anchors.

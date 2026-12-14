@@ -10,6 +10,12 @@ BROKEN_LINK = "broken link"
 BROKEN_ANCHOR = "broken anchor"
 MISSING_HEADING = "missing heading"
 
+_DETAIL = {
+    BROKEN_LINK: "target file not found",
+    BROKEN_ANCHOR: "target page has no element with this id or name",
+    MISSING_HEADING: "target document has no heading with this slug",
+}
+
 EXTERNAL_SCHEMES = {"http", "https"}
 # HTML says "#" and "#top" always scroll to the top, even with no matching id.
 IMPLICIT_ANCHORS = {"", "top"}
@@ -88,7 +94,9 @@ def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
                 target_file = _target_file(resolved_root, document.path, parts.path)
                 if target_file is None:
                     resolution.findings.append(
-                        Finding(document.path, link.line, BROKEN_LINK, link.target)
+                        Finding(
+                            document.path, link.line, BROKEN_LINK, link.target, _DETAIL[BROKEN_LINK]
+                        )
                     )
                     continue
                 # Only scanned documents have a known anchor set; other files are not checked.
@@ -104,6 +112,8 @@ def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
                     else BROKEN_ANCHOR
                 )
                 resolution.findings.append(
-                    Finding(document.path, link.line, finding_kind, link.target)
+                    Finding(
+                        document.path, link.line, finding_kind, link.target, _DETAIL[finding_kind]
+                    )
                 )
     return resolution

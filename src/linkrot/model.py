@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
+EXTERNAL_KIND = "external"
+
 
 @dataclass(frozen=True)
 class Link:
@@ -21,6 +23,13 @@ class Finding:
     line: int
     kind: str
     target: str
+    # Why the link is broken: the HTTP status or error text for external links.
+    detail: str = ""
+
+    @property
+    def label(self) -> str:
+        """The kind as the text report prints it; external findings include their reason."""
+        return f"{self.kind} {self.detail}" if self.kind == EXTERNAL_KIND else self.kind
 
 
 @dataclass(frozen=True)
