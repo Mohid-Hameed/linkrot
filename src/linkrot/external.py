@@ -222,8 +222,7 @@ def external_findings(
         budget=budget,
     )
     if cache is not None:
-        for url, check in fresh_checks.items():
-            cache.put(url, check)
+        cache.put_many(fresh_checks)
     checks.update(fresh_checks)
     for document, link, url in to_check:
         check = checks[url]

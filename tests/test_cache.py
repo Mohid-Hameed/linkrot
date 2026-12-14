@@ -1,5 +1,4 @@
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -137,12 +136,17 @@ def test_missing_parent_directory_is_a_clear_error(tmp_path):
         UrlCache(tmp_path / "missing" / "cache.sqlite")
 
 
-def test_concurrent_puts_and_gets_from_worker_threads(cache):
-    urls = [f"https://example.com/{number}" for number in range(40)]
+def test_put_many_stores_every_result(cache):
+    cache.put_many({"https://a.example/": OK, "https://b.example/": OK})
 
-    def store_and_read(url):
-        cache.put(url, OK)
-        return cache.get(url)
+    assert cache.get("https://a.example/") == OK
+    assert cache.get("https://b.example/") == OK
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        assert list(pool.map(store_and_read, urls)) == [OK] * len(urls)
+
+def test_reopening_a_cache_that_holds_an_empty_url_row_works(tmp_path, clock):
+    path = tmp_path / "cache.sqlite"
+    with UrlCache(path, clock=clock) as first:
+        first.put("", OK)
+
+    with UrlCache(path, clock=clock) as second:
+        assert second.get("") == OK

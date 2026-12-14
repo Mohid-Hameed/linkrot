@@ -132,14 +132,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(format_text(resolution.findings, args.path))
         problems = len(resolution.findings)
         if args.external:
-            findings, checked, cached = external_findings(
-                documents,
-                timeout=args.timeout,
-                per_host=args.per_host,
-                workers=args.workers,
-                budget=RetryBudget(args.retries),
-                cache=cache,
-            )
+            try:
+                findings, checked, cached = external_findings(
+                    documents,
+                    timeout=args.timeout,
+                    per_host=args.per_host,
+                    workers=args.workers,
+                    budget=RetryBudget(args.retries),
+                    cache=cache,
+                )
+            except sqlite3.Error as error:
+                print(f"linkrot: cache error in {args.cache}: {error}", file=sys.stderr)
+                return 2
             print("\nExternal")
             print(format_text(findings, args.path))
             problems += len(findings)

@@ -4,11 +4,15 @@ import time
 
 import pytest
 
+from linkrot import external
 from linkrot.cli import main
 from tests.helpers import write_site
 
 # Port 9 (discard) is closed on test machines, so the check fails fast without a server.
 UNREACHABLE_URL = "http://127.0.0.1:9/page"
+
+TRUNCATED_STATUS = 2
+TRUNCATED_MESSAGE = "linkrot: "
 
 
 def external_argv(root, *options):
@@ -43,7 +47,7 @@ def test_existing_urls_table_with_other_columns_exits_two_with_message(tmp_path,
     assert "Traceback" not in captured.err
 
 
-def test_cache_truncated_after_its_first_page_does_not_crash(tmp_path, capsys):
+def test_cache_truncated_after_its_first_page_exits_with_a_message(tmp_path, capsys):
     write_unreachable_link(tmp_path)
     cache_file = tmp_path / "cut.sqlite"
     with sqlite3.connect(cache_file) as connection:
@@ -60,12 +64,12 @@ def test_cache_truncated_after_its_first_page_does_not_crash(tmp_path, capsys):
 
     status = main(external_argv(tmp_path, "--cache", str(cache_file)))
     captured = capsys.readouterr()
-    assert status in (1, 2)
-    assert "Traceback" not in captured.err
+    assert status == TRUNCATED_STATUS
+    assert TRUNCATED_MESSAGE in captured.err
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
-def test_read_only_cache_file_gives_a_message_or_a_normal_run(tmp_path, capsys):
+def test_read_only_cache_file_exits_two_with_message(tmp_path, capsys):
     write_unreachable_link(tmp_path)
     cache_file = tmp_path / "frozen.sqlite"
     assert main(external_argv(tmp_path, "--cache", str(cache_file))) == 1
@@ -75,8 +79,8 @@ def test_read_only_cache_file_gives_a_message_or_a_normal_run(tmp_path, capsys):
 
     status = main(external_argv(tmp_path, "--cache", str(cache_file)))
     captured = capsys.readouterr()
-    assert status in (1, 2)
-    assert "Traceback" not in captured.err
+    assert status == 2
+    assert "linkrot: cannot open cache" in captured.err
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
@@ -109,15 +113,15 @@ def test_empty_cache_path_is_refused_even_with_exit_zero(tmp_path, capsys, extra
     [(200, "yesterday"), ("fine", time.time())],
     ids=["text-timestamp", "text-status"],
 )
-def test_hand_edited_row_does_not_crash_the_run(tmp_path, capsys, status, checked_at):
+def test_hand_edited_row_is_ignored_and_rechecked(tmp_path, capsys, status, checked_at):
     write_unreachable_link(tmp_path)
     cache_file = tmp_path / "edited.sqlite"
     make_cache_with_one_row(cache_file, status, checked_at)
 
     exit_status = main(external_argv(tmp_path, "--cache", str(cache_file)))
     captured = capsys.readouterr()
-    assert exit_status in (1, 2)
-    assert "Traceback" not in captured.err
+    assert exit_status == 1
+    assert "cached: 0, checked: 1" in captured.err
 
 
 @pytest.mark.parametrize("options", [[], ["--no-cache"]], ids=["internal-only", "no-cache"])
@@ -136,3 +140,27 @@ def test_garbage_default_cache_file_is_ignored_when_the_cache_is_not_used(
     assert "cannot open cache" not in captured.err
     assert status == (1 if options else 0)
     assert (tmp_path / ".linkrot-cache.sqlite").read_bytes().startswith(b"not a database")
+
+
+def test_write_lock_held_during_the_run_exits_two_with_cache_error(tmp_path, capsys, monkeypatch):
+    write_unreachable_link(tmp_path)
+    cache_file = tmp_path / "busy.sqlite"
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(
+        "linkrot.cache.sqlite3.connect", lambda path: real_connect(path, timeout=0.05)
+    )
+    holder = real_connect(cache_file, isolation_level=None)
+    real_check_urls = external.check_urls
+
+    def check_urls_while_locked(*args, **kwargs):
+        holder.execute("BEGIN EXCLUSIVE")
+        return real_check_urls(*args, **kwargs)
+
+    monkeypatch.setattr(external, "check_urls", check_urls_while_locked)
+    try:
+        status = main(external_argv(tmp_path, "--cache", str(cache_file)))
+    finally:
+        holder.close()
+    captured = capsys.readouterr()
+    assert status == 2
+    assert f"linkrot: cache error in {cache_file}: database is locked" in captured.err

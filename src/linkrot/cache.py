@@ -1,5 +1,4 @@
 import sqlite3
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -19,7 +18,7 @@ CREATE TABLE IF NOT EXISTS urls (
 
 
 class UrlCache:
-    """SQLite store of external check results, safe to share between worker threads."""
+    """SQLite store of external check results, used from the thread that runs the check."""
 
     def __init__(
         self,
@@ -29,18 +28,18 @@ class UrlCache:
     ) -> None:
         self._ttl_seconds = ttl_seconds
         self._clock = clock
-        self._lock = threading.Lock()
-        # Checks run on pool threads; the lock above serializes every use of the connection.
-        self._connection = sqlite3.connect(path, check_same_thread=False)
+        self._connection = sqlite3.connect(path)
         try:
             self._connection.execute(_SCHEMA)
             self._connection.commit()
-            # Fail here, where the CLI reports it, rather than on a worker thread mid-run:
+            # Fail here, where the CLI reports it, rather than mid-run:
             # a foreign "urls" table or a read-only file only errors on first use otherwise.
             self._connection.execute("SELECT url, status, error, checked_at FROM urls LIMIT 0")
             # BEGIN IMMEDIATE alone succeeds on a read-only file, so attempt a real write.
+            # OR REPLACE because the rollback restores a row that already has this key.
             self._connection.execute(
-                "INSERT INTO urls (url, status, error, checked_at) VALUES ('', NULL, NULL, 0)"
+                "INSERT OR REPLACE INTO urls (url, status, error, checked_at) "
+                "VALUES ('', NULL, NULL, 0)"
             )
             self._connection.rollback()
         except sqlite3.Error:
@@ -52,10 +51,9 @@ class UrlCache:
 
         Failures are stored but never returned, so a link that was fixed clears on the next run.
         """
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT status, error, checked_at FROM urls WHERE url = ?", (url,)
-            ).fetchone()
+        row = self._connection.execute(
+            "SELECT status, error, checked_at FROM urls WHERE url = ?", (url,)
+        ).fetchone()
         if row is None:
             return None
         status, error, checked_at = row
@@ -72,15 +70,19 @@ class UrlCache:
         return check
 
     def put(self, url: str, check: UrlCheck) -> None:
-        with self._lock, self._connection:
-            self._connection.execute(
+        self.put_many({url: check})
+
+    def put_many(self, checks: dict[str, UrlCheck]) -> None:
+        """Store all results in one transaction, so a large run pays for one disk sync."""
+        now = self._clock()
+        with self._connection:
+            self._connection.executemany(
                 "INSERT OR REPLACE INTO urls (url, status, error, checked_at) VALUES (?, ?, ?, ?)",
-                (url, check.status, check.error, self._clock()),
+                [(url, check.status, check.error, now) for url, check in checks.items()],
             )
 
     def close(self) -> None:
-        with self._lock:
-            self._connection.close()
+        self._connection.close()
 
     def __enter__(self) -> "UrlCache":
         return self
