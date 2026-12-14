@@ -1,8 +1,9 @@
 import math
 import re
-import sys
 import tomllib
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
 from linkrot.cache import DEFAULT_TTL_SECONDS
@@ -25,6 +26,8 @@ class Settings:
     retries: int = 10
     timeout: float = 10.0
     cache_ttl: float = DEFAULT_TTL_SECONDS
+    # Left out of equality so that settings compare by their values alone.
+    warnings: tuple[str, ...] = field(default=(), compare=False)
 
 
 def _is_number(value: object) -> bool:
@@ -54,7 +57,7 @@ def _boolean(key: str, value: object) -> bool:
     return value
 
 
-def _count(minimum: int, key: str):
+def _count(minimum: int, key: str) -> Callable[[object], int]:
     def parse(value: object) -> int:
         if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
             raise ConfigError(f"{key} must be a whole number of at least {minimum}")
@@ -63,7 +66,7 @@ def _count(minimum: int, key: str):
     return parse
 
 
-def _seconds(key: str, *, allow_zero: bool):
+def _seconds(key: str, *, allow_zero: bool) -> Callable[[object], float]:
     def parse(value: object) -> float:
         bound = "zero or more" if allow_zero else "more than zero"
         message = f"{key} must be a number of seconds, {bound}"
@@ -81,9 +84,9 @@ def _seconds(key: str, *, allow_zero: bool):
 
 
 _PARSERS = {
-    "ignore": lambda value: _regex_list("ignore", value),
-    "exclude": lambda value: _string_list("exclude", value),
-    "external": lambda value: _boolean("external", value),
+    "ignore": partial(_regex_list, "ignore"),
+    "exclude": partial(_string_list, "exclude"),
+    "external": partial(_boolean, "external"),
     "per_host": _count(1, "per_host"),
     "retries": _count(0, "retries"),
     "timeout": _seconds("timeout", allow_zero=False),
@@ -132,24 +135,25 @@ def find_config(start: Path) -> tuple[Path, dict] | None:
 def load_settings(start: Path) -> Settings:
     """Settings from the nearest [tool.linkrot] table; defaults when there is none.
 
-    Unknown keys are reported on stderr and skipped, so a config written for a newer
-    version still runs.
+    Unknown keys are skipped, so a config written for a newer version still runs; each
+    one adds a message to `Settings.warnings` for the caller to show.
     """
     found = find_config(start)
     if found is None:
         return Settings()
     pyproject, table = found
     values = {}
+    warnings = []
     for key, raw in table.items():
         parser = _PARSERS.get(key)
         if parser is None:
-            print(f"linkrot: {pyproject}: unknown key in [tool.linkrot]: {key}", file=sys.stderr)
+            warnings.append(f"{pyproject}: unknown key in [tool.linkrot]: {key}")
             continue
         try:
             values[key] = parser(raw)
         except ConfigError as error:
             raise ConfigError(f"{pyproject}: [tool.linkrot] {error}") from error
-    return replace(Settings(), **values)
+    return replace(Settings(), warnings=tuple(warnings), **values)
 
 
 def merge_settings(

@@ -1,10 +1,5 @@
 from linkrot.cli import main
-from tests.helpers import hits, write_site
-
-
-def write_config(directory, body):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "pyproject.toml").write_text(f"[tool.linkrot]\n{body}\n", encoding="utf-8")
+from tests.helpers import hits, write_config, write_site
 
 
 def stdout_lines(capsys):

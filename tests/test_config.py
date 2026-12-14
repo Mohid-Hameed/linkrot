@@ -2,11 +2,7 @@ import pytest
 
 from linkrot.cache import DEFAULT_TTL_SECONDS
 from linkrot.config import ConfigError, Settings, find_config, load_settings, merge_settings
-
-
-def write_pyproject(directory, body):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "pyproject.toml").write_text(body, encoding="utf-8")
+from tests.helpers import write_pyproject
 
 
 def test_no_pyproject_gives_defaults(tmp_path):
@@ -75,24 +71,23 @@ def test_scanned_path_may_be_a_file(tmp_path):
     assert load_settings(page).retries == 1
 
 
-def test_unknown_key_warns_and_known_keys_still_apply(tmp_path, capsys):
+def test_unknown_key_is_returned_as_a_warning_and_known_keys_still_apply(tmp_path, capsys):
     write_pyproject(tmp_path, "[tool.linkrot]\nretries = 3\nfollow_redirects = true\n")
     settings = load_settings(tmp_path)
     assert settings.retries == 3
+    assert settings.warnings == (
+        f"{tmp_path.resolve() / 'pyproject.toml'}: unknown key in [tool.linkrot]: follow_redirects",
+    )
     captured = capsys.readouterr()
-    assert "unknown key" in captured.err
-    assert "follow_redirects" in captured.err
-    assert str(tmp_path.resolve() / "pyproject.toml") in captured.err
-    assert captured.out == ""
+    assert captured.out == captured.err == ""
 
 
-def test_known_keys_do_not_warn(tmp_path, capsys):
+def test_known_keys_give_no_warnings(tmp_path):
     write_pyproject(tmp_path, "[tool.linkrot]\nretries = 3\n")
-    load_settings(tmp_path)
-    assert capsys.readouterr().err == ""
+    assert load_settings(tmp_path).warnings == ()
 
 
-def test_command_line_values_override_config(tmp_path):
+def test_command_line_values_override_config():
     base = Settings(external=False, per_host=4, retries=3, timeout=5.0, cache_ttl=60.0)
     merged = merge_settings(base, external=True, per_host=1, retries=0, timeout=1.0, cache_ttl=0.0)
     assert merged == Settings(external=True, per_host=1, retries=0, timeout=1.0, cache_ttl=0.0)

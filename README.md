@@ -181,6 +181,10 @@ uv run linkrot check samples/site --ignore 'guide\.html#instal'
 
 A key that linkrot does not know is reported on stderr as a warning and otherwise skipped. A value of the wrong type, or an `ignore` entry that is not a valid regex, is an error and exits with code 2. Links skipped by `ignore` are counted as `ignored: N` in the text and JSON summaries and are never requested, even with `--external`.
 
+### Python version
+
+linkrot needs Python 3.11 or newer because it reads `pyproject.toml` with the standard library's `tomllib`, which first shipped in 3.11. Supporting 3.10 would mean adding the `tomli` package as a dependency; the project keeps the standard-library-only runtime instead.
+
 ### Limits
 
 - Markdown headings are found by line patterns, not a full CommonMark parser. Headings written as raw HTML (`<h2>`) are not anchors unless they carry an `id`, and indented code blocks are not recognised.

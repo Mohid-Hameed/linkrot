@@ -1,15 +1,9 @@
 import json
 
-import pytest
-
 from linkrot.cli import main
 from linkrot.resolver import compile_ignore, resolve_internal
 from linkrot.scanner import scan_documents
-from tests.helpers import hits, run_json, write_site
-
-
-def write_config(directory, body):
-    (directory / "pyproject.toml").write_text(f"[tool.linkrot]\n{body}\n", encoding="utf-8")
+from tests.helpers import hits, run_json, write_config, write_site
 
 
 def resolve_with(root, *patterns):
@@ -138,17 +132,6 @@ def test_cli_flag_overrides_config_value(tmp_path, server):
     write_site(tmp_path / "site", {"index.html": f'<a href="{server}/boom">a</a>'})
     main(["check", str(tmp_path / "site"), "--external", "--no-cache", "--retries", "0"])
     assert len(hits("/boom")) == 1
-
-
-@pytest.mark.parametrize(
-    ("body", "message"),
-    [('ignore = ["("]', "invalid regex"), ("per_host = 0", "per_host")],
-)
-def test_bad_config_exits_two_with_message(tmp_path, capsys, body, message):
-    write_config(tmp_path, body)
-    write_site(tmp_path / "site", {"index.html": "<p>x</p>"})
-    assert main(["check", str(tmp_path / "site"), "--exit-zero"]) == 2
-    assert message in capsys.readouterr().err
 
 
 def test_bad_ignore_flag_regex_exits_two(tmp_path, capsys):

@@ -50,3 +50,12 @@ def run_html(tmp_path, capsys, *args):
     report = tmp_path / "report.html"
     code = main(["check", *args, "--html", str(report)])
     return code, capsys.readouterr(), report.read_text(encoding="utf-8")
+
+
+def write_pyproject(directory: Path, body: str) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "pyproject.toml").write_text(body, encoding="utf-8")
+
+
+def write_config(directory: Path, body: str) -> None:
+    write_pyproject(directory, f"[tool.linkrot]\n{body}\n")

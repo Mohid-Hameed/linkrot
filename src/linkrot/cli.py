@@ -9,7 +9,7 @@ from pathlib import Path
 
 from linkrot import __version__
 from linkrot.cache import UrlCache
-from linkrot.config import ConfigError, load_settings, merge_settings
+from linkrot.config import ConfigError, Settings, load_settings, merge_settings
 from linkrot.external import RetryBudget, external_findings
 from linkrot.model import Document, Finding
 from linkrot.report_html import format_html
@@ -19,6 +19,7 @@ from linkrot.resolver import compile_ignore, resolve_internal
 from linkrot.scanner import scan_documents
 
 DEFAULT_CACHE_PATH = ".linkrot-cache.sqlite"
+DEFAULTS = Settings()
 
 
 def _positive_seconds(text: str) -> float:
@@ -61,12 +62,14 @@ def _add_network_options(check: argparse.ArgumentParser) -> None:
         "(--no-external overrides external = true in pyproject.toml)",
     )
     check.add_argument(
-        "--timeout", type=_positive_seconds, help="seconds per request (default: 10)"
+        "--timeout",
+        type=_positive_seconds,
+        help=f"seconds per request (default: {DEFAULTS.timeout:g})",
     )
     check.add_argument(
         "--per-host",
         type=_count_at_least(1, "per-host"),
-        help="concurrent requests allowed per host (default: 2)",
+        help=f"concurrent requests allowed per host (default: {DEFAULTS.per_host})",
     )
     check.add_argument(
         "--workers",
@@ -78,7 +81,7 @@ def _add_network_options(check: argparse.ArgumentParser) -> None:
         "--retries",
         type=_count_at_least(0, "retries"),
         help="retries shared by the whole run, for timeouts, connection errors, 429 and 5xx "
-        "(default: 10)",
+        f"(default: {DEFAULTS.retries})",
     )
 
 
@@ -88,7 +91,7 @@ def _add_cache_options(check: argparse.ArgumentParser) -> None:
         type=_duration_seconds,
         metavar="DURATION",
         help="how long a successful external result is reused, e.g. 90s, 30m, 24h, 7d "
-        "(default: 24h)",
+        f"(default: {DEFAULTS.cache_ttl / 3600:g}h)",
     )
     cache_choice = check.add_mutually_exclusive_group()
     cache_choice.add_argument(
@@ -168,11 +171,13 @@ def emit_reports(
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    if not args.path.is_dir():
-        print(f"linkrot: not a directory: {args.path}", file=sys.stderr)
-        return 2
+def _resolve_settings(
+    args: argparse.Namespace,
+) -> tuple[Settings, tuple[re.Pattern[str], ...]] | int:
+    """Load pyproject settings, apply the flags and compile the ignore patterns.
+
+    Returns exit code 2 after printing the reason when the configuration is unusable.
+    """
     try:
         settings = merge_settings(
             load_settings(args.path),
@@ -190,6 +195,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     except re.error as error:
         print(f"linkrot: invalid --ignore regex: {error}", file=sys.stderr)
         return 2
+    for warning in settings.warnings:
+        print(f"linkrot: {warning}", file=sys.stderr)
+    return settings, ignore
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if not args.path.is_dir():
+        print(f"linkrot: not a directory: {args.path}", file=sys.stderr)
+        return 2
+    resolved = _resolve_settings(args)
+    if isinstance(resolved, int):
+        return resolved
+    settings, ignore = resolved
     try:
         documents = scan_documents(args.path, settings.exclude)
     except OSError as error:
