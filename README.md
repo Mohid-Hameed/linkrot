@@ -2,29 +2,174 @@
 
 Check a built static site or Markdown folder for broken links and #anchors offline first, then check external links with a cache and per-host limits.
 
-Docs sites and blogs break quietly: a page gets renamed, a heading changes and its #anchor stops working, or an external page disappears. Most link checkers need the network for everything or check one Markdown file at a time.
+## The problem
 
-## Install
+Docs sites and blogs break quietly. A page gets renamed, a heading changes and its `#anchor` stops working, or an external page disappears. Most link checkers either need the network for everything or check one Markdown file at a time.
 
-Python 3.11 or newer. For development, run `uv sync` in a clone and prefix commands with `uv run`. To get the `linkrot` command on your path, run `uv tool install .` (or `pip install .`) from the clone.
+Maintainers who build locally want one command that checks the built HTML (or the Markdown source) for broken internal links and anchors with no network, reports those first, and only then checks external URLs. That external step should be cached and rate-limited per host, so repeat runs are fast and one domain does not get flooded.
 
 ## How it works
 
-`linkrot check DIR` scans every `.html`, `.htm` and `.md` file under `DIR` and records each file's links and anchors. The resolve stage then checks internal links against the scanned files, with no network access, and reports missing files and anchors. Only with `--external` does a third stage request the `http(s)` links, using a thread pool with a per-host limit and a SQLite cache of recent results.
+linkrot is a pure-Python CLI. At runtime it uses only the standard library: `html.parser`, `urllib.request`, `sqlite3`, `concurrent.futures` and `argparse`. It runs as a pipeline:
 
-## Usage
+1. **Scanner.** Walks the target directory and turns each `.html`, `.htm` and `.md` file into a `Document`: its path, its links (href and line number) and the anchors it defines.
+2. **Extractors.**
+   - The HTML extractor is an `HTMLParser` subclass. It collects `a[href]`, `img[src]` and `link[href]`, and takes anchors from `id` and `name`.
+   - The Markdown extractor uses regexes for inline links, reference links and autolinks. It skips fenced code blocks. It builds anchors from headings with GitHub's slug rules, including `-1`/`-2` suffixes for duplicate headings.
+3. **Resolver.** Sorts each link into one of four kinds: internal file, internal anchor, external (`http`/`https`), or ignored (`mailto:`, `tel:`, `javascript:`, or a match for a user ignore pattern). Internal links are resolved relative to the source file. `dir/` maps to `dir/index.html`, and `.md` links map to `.md` files. The resolver checks that the target exists and that the anchor is in the target's anchor set. It makes no network calls.
+4. **External checker.** Runs only with `--external`. It sends a `HEAD` request and falls back to `GET` on 405/501. It uses a thread pool with a per-host semaphore and a retry budget shared by the whole run, and it reads and writes a SQLite cache (`url`, `status`, `error`, `checked_at`).
+5. **Reporters.** Turn the list of `Finding` objects into text, JSON, or one HTML file.
+
+The exit code is 1 when any problem is found, and 0 with `--exit-zero`. Configuration comes from CLI flags merged over `[tool.linkrot]` in `pyproject.toml`.
+
+```mermaid
+flowchart LR
+  CLI[cli.py args + config] --> SC[scanner: walk dir]
+  SC --> HX[html extractor]
+  SC --> MX[markdown extractor]
+  HX --> DOCS[(Documents: links + anchors)]
+  MX --> DOCS
+  DOCS --> RES[resolver: internal files + anchors]
+  RES --> F[Findings]
+  DOCS -->|--external| EXT[external checker: per-host cap, retry budget]
+  EXT <--> CACHE[(SQLite cache)]
+  EXT --> F
+  F --> TXT[text reporter]
+  F --> JSON[json reporter]
+  F --> HTML[html report file]
+```
+
+### Data flow
+
+Files on disk become `Document` objects. The resolver turns internal links into `Finding` objects without touching the network. If `--external` is set, the external checker takes the external URLs from the same documents, looks each one up in the cache, requests the ones that are stale or missing, and adds its own findings. Reporters print the internal findings first and the external ones under an `External` heading.
+
+### Trade-offs
+
+- **Offline pass first.** Internal checks are complete on their own. External checks are opt-in and never change the internal results.
+- **Shared retry budget.** One fixed budget (`--retries`, default 10) covers the whole run, so a flaky host cannot stall it. The cost is that once the budget is spent, later transient failures are reported without a retry.
+- **Per-host cap.** No host gets more than `--per-host` requests in flight (default 2). The overall run is slower for sites with many links to one domain.
+- **Only successes are reused.** A failed check is stored but always requested again, so a fixed link clears on the next run. Dead links are re-requested on every run.
+- **Line patterns, not a CommonMark parser.** Markdown headings and links are found with regexes. Headings written as raw HTML (`<h2>`) are anchors only if they carry an `id`, and indented code blocks are not recognised.
+- **Python 3.11 or newer.** Config is read with the standard library's `tomllib`. Supporting 3.10 would need the `tomli` package, and the project keeps the standard-library-only runtime instead.
+
+## What's different
+
+| | linkrot | lychee | linkchecker | markdown-link-check |
+| --- | --- | --- | --- | --- |
+| Language | Python, standard library only at runtime | Rust | Python | Node |
+| Input | Built HTML or a Markdown folder, read from disk | Files and URLs | A running site, crawled over HTTP | One Markdown file at a time |
+| Internal links and anchors | The main job. Checked offline against files on disk and reported separately from external results | Focused on URLs | Needs a server for the check | Weak anchor support |
+| Anchor sources | `id`/`name` in HTML; GitHub-style heading slugs in Markdown, across files | Not compared here | Not compared here | Not compared here |
+| External links | Opt-in with `--external`, per-host concurrency cap, run-wide retry budget | Yes | Yes | Yes |
+| Cache | SQLite file with a TTL; the run summary shows how many URLs came from the cache | Has caching | Not compared here | Not compared here |
+| Output | Text, JSON, and one self-contained HTML file (inline CSS, no scripts) | Not compared here | Not compared here | Not compared here |
+
+"Not compared here" means this README makes no claim about that tool. See each project's own documentation.
+
+## Quickstart
+
+Requirements: Python 3.11 or newer, and [uv](https://docs.astral.sh/uv/). These steps are the same on macOS and Linux.
 
 ```
-uv run linkrot check samples/site
+# 1. Install uv if you do not have it
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. From a clone of this repository, install the project
+uv sync
 ```
 
+Run commands with the `uv run` prefix. To put the `linkrot` command on your path instead, run `uv tool install .` (or `pip install .`) from the clone.
+
+### Check a built HTML site
+
 ```
+$ uv run linkrot check samples/site --exit-zero
+3 files scanned, 1 external link not checked, 1 skipped
 index.html:13  broken anchor  guide.html#instal
 1 problem (1 broken anchor)
 ignored: 1
 ```
 
-Each problem is one `path:line  kind  target` line, with the path relative to the scanned directory. The next line summarizes the counts, or says `no problems`. An `ignored: N` line follows when `ignore` patterns skipped links; here `samples/site/pyproject.toml` ignores the link to `missing.html` (see [Configuration](#configuration)). A second summary goes to stderr (`3 files scanned, 1 external link not checked, 1 skipped`); its `skipped` count covers the skipped schemes (`mailto:`, `tel:`, `javascript:`, `data:`).
+Each problem is one `path:line  kind  target` line, with the path relative to the scanned directory. `ignored: 1` counts a link skipped by an ignore pattern in `samples/site/pyproject.toml`. The first line (the run summary) goes to stderr.
+
+### Check a Markdown folder
+
+```
+$ uv run linkrot check samples/docs --exit-zero
+2 files scanned, 0 external links not checked, 0 skipped
+README.md:3  missing heading  setup.md#instalation
+1 problem (1 missing heading)
+```
+
+A link to a heading that does not exist in a `.md` target is reported as `missing heading` instead of `broken anchor`.
+
+### Write the HTML report
+
+```
+$ uv run linkrot check samples/site --exit-zero --html report.html
+3 files scanned, 1 external link not checked, 1 skipped
+index.html:13  broken anchor  guide.html#instal
+1 problem (1 broken anchor)
+ignored: 1
+report written: report.html
+```
+
+The report is one file with inline CSS and no scripts, so it opens from disk. Use `--format json` to print JSON to stdout instead of text (for CI scripts).
+
+### Check external links
+
+External links are requested only with `--external`, after the internal pass. Their problems are listed under an `External` heading. `scripts/demo_external.py` starts a local server, checks a page that links to a working and a missing URL, and stops the server:
+
+```
+$ uv run python scripts/demo_external.py
+1 file scanned, 2 external URLs (cached: 0, checked: 2), 0 skipped
+no problems
+
+External
+index.html:2  external 404  http://127.0.0.1:59781/gone
+1 problem (1 external 404)
+```
+
+The port differs on each run.
+
+### Cache
+
+Results are kept in `.linkrot-cache.sqlite` in the current directory unless you pass `--cache PATH`. `--no-cache` neither reads nor writes it. `--cache-ttl` accepts values such as `90`, `90s`, `30m`, `24h`, `7d` (default 24h). `scripts/demo_cache.py` checks three URLs twice. The second run reuses the two working URLs and requests the missing one again:
+
+```
+$ uv run python scripts/demo_cache.py
+--- run 1 ---
+1 file scanned, 3 external URLs (cached: 0, checked: 3), 0 skipped
+no problems
+
+External
+index.html:3  external 404  http://127.0.0.1:59786/gone
+1 problem (1 external 404)
+--- run 2 ---
+1 file scanned, 3 external URLs (cached: 2, checked: 1), 0 skipped
+no problems
+
+External
+index.html:3  external 404  http://127.0.0.1:59786/gone
+1 problem (1 external 404)
+```
+
+### Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--external` / `--no-external` | off | Check `http(s)` links after the internal pass |
+| `--timeout` | 10 | Seconds to wait for each request |
+| `--per-host` | 2 | Requests allowed at once to one host |
+| `--workers` | 8 | Size of the thread pool |
+| `--retries` | 10 | Retries for the whole run, not per URL |
+| `--cache PATH` | `.linkrot-cache.sqlite` | SQLite file for external results |
+| `--no-cache` | off | Do not read or write the cache |
+| `--cache-ttl` | 24h | How long a successful result is reused |
+| `--format {text,json}` | `text` | Format of the report on stdout |
+| `--html PATH` | off | Also write a single-file HTML report |
+| `--ignore REGEX` | none | Skip links whose raw `href` matches; repeatable |
+| `--exit-zero` | off | Exit 0 even when problems are found |
 
 ### Exit codes
 
@@ -34,173 +179,51 @@ Each problem is one `path:line  kind  target` line, with the path relative to th
 | 1 | At least one broken link or anchor |
 | 2 | Bad command line, a path that is not a directory, or a file or directory that cannot be read |
 
-`--exit-zero` still prints every problem; it only changes the exit status to 0 when problems are found. Errors with exit code 2 are not affected by it.
-
-### Reports
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--format {text,json}` | `text` | Format of the report on stdout |
-| `--html PATH` | off | Also write a single-file HTML report to `PATH` |
-
-`--format json` prints one JSON object instead of the text report:
-
-```
-uv run linkrot check samples/site --format json --exit-zero
-```
-
-```json
-{
-  "scanned": 3,
-  "broken": [
-    {
-      "file": "index.html",
-      "line": 13,
-      "kind": "broken anchor",
-      "target": "guide.html#instal",
-      "detail": "target page has no element with this id or name"
-    }
-  ],
-  "summary": {
-    "problems": 1,
-    "by_kind": {
-      "broken anchor": 1
-    },
-    "ignored": 1
-  }
-}
-```
-
-`kind` is `broken link`, `broken anchor`, `missing heading` or `external`. For external findings `detail` is the HTTP status or the error text (`404`, `timed out`); for the others it says what was not found. With `--format json` only the JSON goes to stdout. The run summary and the `report written` line go to stderr, so the output can be piped to `jq`. The exit codes below apply to both formats.
-
-`--html PATH` writes one self-contained page: inline CSS, no scripts, fonts or other files. It has a summary bar, then an internal and an external section with the findings grouped by source file. It prints `report written: PATH`. A `PATH` that cannot be written exits with code 2.
-
-### What is checked
-
-- `a[href]`, `img[src]` and `link[href]` in `.html` and `.htm` files, with `id` and `name` attributes as anchors.
-- Inline links, reference links (`[text][ref]` with `[ref]: url`), images and `<http://...>` autolinks in `.md` files. Links in fenced code blocks (including ones inside lists and blockquotes) and in inline code are skipped.
-- Markdown anchors are the headings, slugged as GitHub does: lowercase, punctuation and emoji removed except `-` and `_`, spaces turned into `-`, and `-1`, `-2` added to repeated headings. `<a id="...">` and `<a name="...">` count too.
-- `dir/` resolves to `dir/index.html`, `/x` resolves against the scanned directory, and query strings are ignored when looking up files.
-- `mailto:`, `tel:`, `javascript:` and `data:` links are skipped. `http(s)` links are counted but not checked unless `--external` is given.
-
-### Markdown
-
-```
-uv run linkrot check samples/docs
-```
-
-```
-README.md:3  missing heading  setup.md#instalation
-1 problem (1 missing heading)
-```
-
-A link to a heading that does not exist in a `.md` target is reported as `missing heading` instead of `broken anchor`.
-
-### External links
-
-External links are only requested with `--external`. They are checked after the internal pass, and their problems are listed under an `External` heading. `scripts/demo_external.py` starts a server on localhost, checks a page that links to a working and a missing URL, and stops the server:
-
-```
-uv run python scripts/demo_external.py
-```
-
-The output has this shape (the port differs on each run):
-
-```
-no problems
-
-External
-index.html:2  external 404  http://127.0.0.1:52817/gone
-1 problem (1 external 404)
-```
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--external` / `--no-external` | off | Check `http(s)` links after the internal pass |
-| `--timeout` | 10 | Seconds to wait for each request |
-| `--per-host` | 2 | Requests allowed at once to one host |
-| `--workers` | 8 | Size of the thread pool |
-| `--retries` | 10 | Retries for the whole run, not per URL |
-
-- Each URL is requested with `HEAD`, then with `GET` if the server answers 405 or 501. Up to 5 redirects are followed; a longer chain is reported as `more than 5 redirects`.
-- A request is retried after a short, growing pause on a timeout, a connection error, 429 or a 5xx status. Every retry takes one from the shared `--retries` budget. Once it is used up, failures are reported without retrying. Other 4xx statuses and malformed URLs are never retried.
-- The `#fragment` is not sent to the server and is not checked, so links that differ only by fragment are one request.
-- Failures are reported as `external <status>` (for example `external 404`) or with the error text (`external timed out`).
-
-### Caching
-
-With `--external`, results are kept in a SQLite file so repeat runs skip URLs that were checked recently. The file is `.linkrot-cache.sqlite` in the current directory unless `--cache PATH` says otherwise; `--no-cache` neither reads nor writes it. Nothing is created without `--external`.
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--cache PATH` | `.linkrot-cache.sqlite` | SQLite file for external results |
-| `--no-cache` | off | Do not read or write the cache |
-| `--cache-ttl` | 24h | How long a successful result is reused (`90`, `90s`, `30m`, `24h`, `7d`) |
-
-Only successful results are reused. A failed check is stored but always requested again, so a link that has been fixed clears on the next run. Results are saved while the run progresses, so an interrupted run keeps the URLs it had finished. The stderr summary shows how many URLs came from the cache:
-
-```
-uv run python scripts/demo_cache.py
-```
-
-The demo checks three URLs twice against a localhost server. The second run reuses the two working URLs and requests the missing one again (the port differs on each run):
-
-```
---- run 1 ---
-no problems
-
-External
-index.html:3  external 404  http://127.0.0.1:52817/gone
-1 problem (1 external 404)
-1 file scanned, 3 external URLs (cached: 0, checked: 3), 0 skipped
---- run 2 ---
-no problems
-
-External
-index.html:3  external 404  http://127.0.0.1:52817/gone
-1 problem (1 external 404)
-1 file scanned, 3 external URLs (cached: 2, checked: 1), 0 skipped
-```
-
 ### Configuration
 
-Settings can live in the repository. linkrot looks for a `pyproject.toml` with a `[tool.linkrot]` table, starting in the scanned directory and walking up through its parents; the first file that has the table is used. The search stops at the first directory that contains `.git` or `.hg`, so a config above the checkout (a home directory, a monorepo parent) is never picked up. `samples/site/pyproject.toml` is an example:
+linkrot looks for a `pyproject.toml` with a `[tool.linkrot]` table, starting in the scanned directory and walking up. The search stops at the first directory that contains `.git` or `.hg`. Command-line flags override the file, except `--ignore`, which adds to the file's `ignore` list.
 
 ```toml
 [tool.linkrot]
 ignore = ["missing\\.html"]
 ```
 
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `ignore` | list of regexes | Links whose raw `href` matches (`re.search`) are skipped, internal and external |
-| `exclude` | list of globs | Files not to scan, matched against the path relative to the scanned directory; `*` also crosses directories, so `drafts/*` skips a tree |
-| `external` | boolean | Same as `--external`; `--no-external` turns it off for one run |
-| `per_host` | integer | Same as `--per-host` |
-| `retries` | integer | Same as `--retries` |
-| `timeout` | number | Same as `--timeout`, in seconds |
-| `cache_ttl` | number | Same as `--cache-ttl`, in seconds |
-
-`--workers` is command-line only and has no config key.
-
-A flag given on the command line overrides the same key in the file. `--ignore REGEX` can be repeated, and its patterns are added to the `ignore` list from the file instead of replacing it:
-
-```
-uv run linkrot check samples/site --ignore 'guide\.html#instal'
-```
-
-A key that linkrot does not know is reported on stderr as a warning and otherwise skipped. A value of the wrong type, or an `ignore` entry that is not a valid regex, is an error and exits with code 2. Links skipped by `ignore` are counted as `ignored: N` in the text and JSON summaries and are never requested, even with `--external`.
-
-### Python version
-
-linkrot needs Python 3.11 or newer because it reads `pyproject.toml` with the standard library's `tomllib`, which first shipped in 3.11. Supporting 3.10 would mean adding the `tomli` package as a dependency; the project keeps the standard-library-only runtime instead.
+Keys: `ignore`, `exclude`, `external`, `per_host`, `retries`, `timeout`, `cache_ttl`. `--workers` has no config key.
 
 ### Limits
 
-- Markdown headings are found by line patterns, not a full CommonMark parser. Headings written as raw HTML (`<h2>`) are not anchors unless they carry an `id`, and indented code blocks are not recognised.
-- Links to non-HTML files (images, CSS, PDFs) are checked for existence only; a `#fragment` on them is not checked.
+- Links to non-HTML files (images, CSS, PDFs) are checked for existence only. A `#fragment` on them is not checked.
+- For external URLs, the `#fragment` is not sent and not checked, so links that differ only by fragment are one request.
 - A link that escapes the scanned directory, or a path the filesystem rejects, is reported as a broken link.
 
-## License
+### Not yet implemented
 
-MIT; see `LICENSE`.
+None. All planned features are finished.
+
+## Project structure and tests
+
+```
+src/linkrot/
+  cli.py            argument parsing, config merge, exit codes
+  config.py         [tool.linkrot] loading and validation
+  scanner.py        walks the directory, builds Documents
+  html_extract.py   HTML links and id/name anchors
+  md_extract.py     Markdown links and GitHub-style heading slugs
+  resolver.py       classifies links, resolves internal files and anchors
+  external.py       HEAD/GET checks, per-host cap, retry budget
+  cache.py          SQLite cache with TTL
+  report_*.py       text, JSON and HTML reporters
+samples/            example site and docs folder
+scripts/            demo_external.py, demo_cache.py
+tests/              pytest suite
+```
+
+Run the tests with:
+
+```
+uv run pytest
+```
+
+## About
+
+This project was planned and built by an autonomous multi-agent pipeline (AutonomousLab) under the owner's account.
