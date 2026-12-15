@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 import urllib.error
@@ -10,6 +11,7 @@ from urllib.parse import urlsplit
 
 from linkrot.cache import UrlCache
 from linkrot.model import EXTERNAL_KIND, Document, Finding, Link, UrlCheck
+from linkrot.resolver import is_ignored
 
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
@@ -194,6 +196,7 @@ def external_findings(
     workers: int,
     budget: RetryBudget,
     cache: UrlCache | None = None,
+    ignore: tuple[re.Pattern[str], ...] = (),
 ) -> ExternalReport:
     """Check every http(s) link in `documents`.
 
@@ -205,6 +208,8 @@ def external_findings(
     findings: list[Finding] = []
     for document in documents:
         for link in document.links:
+            if is_ignored(link.target, ignore):
+                continue
             try:
                 url = _external_url(link.target)
             except ValueError as error:

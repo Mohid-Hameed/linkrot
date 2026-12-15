@@ -7,6 +7,7 @@ import pytest
 
 from linkrot.cache import DEFAULT_TTL_SECONDS, UrlCache
 from linkrot.cli import build_parser, main
+from linkrot.config import Settings
 from linkrot.model import UrlCheck
 from tests.helpers import cache_counts, hits, write_site
 from tests.http_server import Handler
@@ -116,9 +117,8 @@ def test_demo_script_second_run_reports_cached_urls():
 
 
 def test_cache_ttl_defaults_to_24_hours():
-    assert (
-        build_parser().parse_args(["check", "."]).cache_ttl == 24 * 60 * 60 == DEFAULT_TTL_SECONDS
-    )
+    assert build_parser().parse_args(["check", "."]).cache_ttl is None
+    assert Settings().cache_ttl == 24 * 60 * 60 == DEFAULT_TTL_SECONDS
 
 
 def test_one_url_repeated_across_lines_files_and_fragments_is_one_cache_entry(

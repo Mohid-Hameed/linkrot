@@ -5,7 +5,7 @@ description = "Check a built static site or Markdown folder for broken links and
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Mohid Hameed" }]
 dependencies = []
 

@@ -1,4 +1,6 @@
 import os
+from collections.abc import Iterable
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from linkrot.html_extract import extract_html
@@ -13,8 +15,11 @@ def _raise(error: OSError) -> None:
     raise error
 
 
-def scan_documents(root: Path) -> list[Document]:
+def scan_documents(root: Path, exclude: Iterable[str] = ()) -> list[Document]:
     """Parse every HTML and Markdown file under root, in sorted path order.
+
+    `exclude` globs are matched against each path relative to root, with `/` separators;
+    `*` also crosses directories, so `drafts/*` skips a whole tree.
 
     Raises OSError naming the path when a directory or page cannot be read.
     """
@@ -26,6 +31,12 @@ def scan_documents(root: Path) -> list[Document]:
         for name in names
         if Path(name).suffix.lower() in HTML_SUFFIXES | MARKDOWN_SUFFIXES
     )
+    exclude = tuple(exclude)
+    paths = [
+        path
+        for path in paths
+        if not any(fnmatchcase(path.relative_to(root).as_posix(), glob) for glob in exclude)
+    ]
     # Built sites contain files in legacy encodings; replacing bad bytes keeps
     # the ASCII markup parseable instead of aborting the whole scan.
     documents = []

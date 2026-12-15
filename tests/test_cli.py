@@ -43,6 +43,16 @@ def test_exit_zero_flag_still_prints_problems(capsys):
     assert "broken anchor" in capsys.readouterr().out
 
 
+def test_sample_site_config_ignores_the_missing_page(capsys):
+    assert main(["check", str(SAMPLE_SITE), "--exit-zero"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "index.html:13  broken anchor  guide.html#instal",
+        "1 problem (1 broken anchor)",
+        "ignored: 1",
+    ]
+
+
 def test_sample_docs_report_one_missing_heading(capsys):
     assert main(["check", str(SAMPLE_DOCS), "--exit-zero"]) == 0
     assert capsys.readouterr().out.splitlines() == [

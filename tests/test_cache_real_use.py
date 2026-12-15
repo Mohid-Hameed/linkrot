@@ -73,7 +73,7 @@ def test_fresh_cache_answers_every_url_and_the_report_is_exact(tmp_path):
         "no problems",
     ]
     assert completed.stderr.strip() == (
-        "2 files scanned, 2 external URLs (cached: 2, checked: 0), 0 ignored"
+        "2 files scanned, 2 external URLs (cached: 2, checked: 0), 0 skipped"
     )
 
 
@@ -164,6 +164,6 @@ def test_run_without_external_ignores_the_cache_and_prints_no_counts(tmp_path, f
     completed = run_linkrot(tmp_path, "check", "site", *flags)
 
     assert completed.returncode == (0 if flags else 1)
-    assert completed.stderr.strip() == ("2 files scanned, 3 external links not checked, 0 ignored")
+    assert completed.stderr.strip() == ("2 files scanned, 3 external links not checked, 0 skipped")
     assert "External" not in completed.stdout
     assert stored_rows(cache_file) == rows_before

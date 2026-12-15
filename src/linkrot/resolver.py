@@ -1,3 +1,5 @@
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -33,6 +35,17 @@ class Resolution:
     findings: list[Finding] = field(default_factory=list)
     external_links: int = 0
     ignored_links: int = 0
+    # Links skipped because a user ignore pattern matched; ignored_links counts only scheme skips.
+    ignored_by_pattern: int = 0
+
+
+def compile_ignore(patterns: Iterable[str]) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile(pattern) for pattern in patterns)
+
+
+def is_ignored(target: str, patterns: Iterable[re.Pattern[str]]) -> bool:
+    """True when a pattern matches anywhere in the raw href, so `missing\\.html` needs no `.*`."""
+    return any(pattern.search(target) for pattern in patterns)
 
 
 def classify(target: str) -> LinkKind:
@@ -71,14 +84,20 @@ def _target_file(root: Path, source: Path, url_path: str) -> Path | None:
         return None
 
 
-def resolve_internal(root: Path, documents: list[Document]) -> Resolution:
+def resolve_internal(
+    root: Path, documents: list[Document], ignore: Iterable[re.Pattern[str]] = ()
+) -> Resolution:
     """Check file and anchor links between documents without touching the network."""
     resolved_root = root.resolve()
     by_path = {document.path.resolve(): document for document in documents}
+    ignore = tuple(ignore)
     resolution = Resolution()
 
     for document in documents:
         for link in document.links:
+            if is_ignored(link.target, ignore):
+                resolution.ignored_by_pattern += 1
+                continue
             kind = classify(link.target)
             if kind is LinkKind.EXTERNAL:
                 resolution.external_links += 1

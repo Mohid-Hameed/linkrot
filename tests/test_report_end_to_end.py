@@ -110,8 +110,9 @@ def test_json_and_text_describe_the_same_findings_for_a_mixed_site_and_docs_tree
     assert report["summary"] == {
         "problems": len(report["broken"]),
         "by_kind": {"broken link": 4, "broken anchor": 1, "missing heading": 2},
+        "ignored": 0,
     }
-    assert as_json.stderr.strip().endswith("0 ignored")
+    assert as_json.stderr.strip().endswith("0 skipped")
 
 
 def test_documented_html_command_prints_the_announcement_and_exits_zero(tmp_path):
@@ -121,7 +122,7 @@ def test_documented_html_command_prints_the_announcement_and_exits_zero(tmp_path
 
     assert completed.returncode == 0
     assert "report written: report.html" in completed.stdout
-    assert "index.html:12  broken link  missing.html" in completed.stdout
+    assert "index.html:13  broken anchor  guide.html#instal" in completed.stdout
     assert "<!DOCTYPE html>" in (tmp_path / "report.html").read_text(encoding="utf-8")
 
 

@@ -89,11 +89,11 @@ def test_sample_site_via_real_program_prints_broken_anchor():
 
     assert completed.returncode == 0
     assert completed.stdout.splitlines() == [
-        "index.html:12  broken link  missing.html",
         "index.html:13  broken anchor  guide.html#instal",
-        "2 problems (1 broken link, 1 broken anchor)",
+        "1 problem (1 broken anchor)",
+        "ignored: 1",
     ]
-    assert "1 external link not checked, 1 ignored" in completed.stderr
+    assert "1 external link not checked, 1 skipped" in completed.stderr
 
 
 def test_relative_root_argument_gives_same_paths(tmp_path):
