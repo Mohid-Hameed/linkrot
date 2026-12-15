@@ -92,6 +92,8 @@ def resolve_internal(
     by_path = {document.path.resolve(): document for document in documents}
     ignore = tuple(ignore)
     resolution = Resolution()
+    # Shared nav and footer links repeat on every page; look each path up once per directory.
+    target_files: dict[tuple[Path, str], Path | None] = {}
 
     for document in documents:
         for link in document.links:
@@ -110,7 +112,10 @@ def resolve_internal(
             if kind is LinkKind.ANCHOR:
                 target_document: Document | None = document
             else:
-                target_file = _target_file(resolved_root, document.path, parts.path)
+                lookup = (document.path.parent, parts.path)
+                if lookup not in target_files:
+                    target_files[lookup] = _target_file(resolved_root, document.path, parts.path)
+                target_file = target_files[lookup]
                 if target_file is None:
                     resolution.findings.append(
                         Finding(

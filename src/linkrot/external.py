@@ -7,6 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from http.client import HTTPException, InvalidURL
+from itertools import zip_longest
 from urllib.parse import urlsplit
 
 from linkrot.cache import UrlCache
@@ -15,6 +16,7 @@ from linkrot.resolver import is_ignored
 
 MAX_REDIRECTS = 5
 HEAD_UNSUPPORTED = frozenset({405, 501})
+DEFAULT_WORKERS = 8
 USER_AGENT = "linkrot"
 RETRY_BACKOFF_SECONDS = 0.5
 # Results are saved in groups so a long run pays for few disk syncs but loses little on a crash.
@@ -113,7 +115,7 @@ def check_urls(
     *,
     timeout: float = 10.0,
     per_host: int = 2,
-    workers: int = 8,
+    workers: int = DEFAULT_WORKERS,
     budget: RetryBudget,
     backoff: float = RETRY_BACKOFF_SECONDS,
     on_result: Callable[[str, UrlCheck], None] | None = None,
@@ -123,10 +125,17 @@ def check_urls(
     `on_result` is called in the calling thread as each URL finishes, in completion order.
     """
     unique_urls = list(dict.fromkeys(urls))
-    host_slots = {
-        host: threading.Semaphore(max(per_host, 1))
-        for host in {urlsplit(url).netloc.lower() for url in unique_urls}
-    }
+    urls_by_host: dict[str, list[str]] = {}
+    for url in unique_urls:
+        urls_by_host.setdefault(urlsplit(url).netloc.lower(), []).append(url)
+    host_slots = {host: threading.Semaphore(max(per_host, 1)) for host in urls_by_host}
+    # Alternating hosts in the queue keeps workers from all blocking on one host's slots.
+    submit_order = [
+        url
+        for round_urls in zip_longest(*urls_by_host.values())
+        for url in round_urls
+        if url is not None
+    ]
 
     def check_with_retries(url: str) -> UrlCheck:
         slots = host_slots[urlsplit(url).netloc.lower()]
@@ -143,7 +152,7 @@ def check_urls(
 
     checks: dict[str, UrlCheck] = {}
     with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
-        futures = {pool.submit(check_with_retries, url): url for url in unique_urls}
+        futures = {pool.submit(check_with_retries, url): url for url in submit_order}
         try:
             for future in as_completed(futures):
                 url = futures[future]

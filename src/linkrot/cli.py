@@ -10,7 +10,7 @@ from pathlib import Path
 from linkrot import __version__
 from linkrot.cache import UrlCache
 from linkrot.config import ConfigError, Settings, load_settings, merge_settings
-from linkrot.external import RetryBudget, external_findings
+from linkrot.external import DEFAULT_WORKERS, RetryBudget, external_findings
 from linkrot.model import Document, Finding
 from linkrot.report_html import format_html
 from linkrot.report_json import format_json
@@ -74,8 +74,8 @@ def _add_network_options(check: argparse.ArgumentParser) -> None:
     check.add_argument(
         "--workers",
         type=_count_at_least(1, "workers"),
-        default=8,
-        help="thread pool size (default: 8)",
+        default=DEFAULT_WORKERS,
+        help=f"thread pool size (default: {DEFAULT_WORKERS})",
     )
     check.add_argument(
         "--retries",

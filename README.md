@@ -4,6 +4,14 @@ Check a built static site or Markdown folder for broken links and #anchors offli
 
 Docs sites and blogs break quietly: a page gets renamed, a heading changes and its #anchor stops working, or an external page disappears. Most link checkers need the network for everything or check one Markdown file at a time.
 
+## Install
+
+Python 3.11 or newer. For development, run `uv sync` in a clone and prefix commands with `uv run`. To get the `linkrot` command on your path, run `uv tool install .` (or `pip install .`) from the clone.
+
+## How it works
+
+`linkrot check DIR` scans every `.html`, `.htm` and `.md` file under `DIR` and records each file's links and anchors. The resolve stage then checks internal links against the scanned files, with no network access, and reports missing files and anchors. Only with `--external` does a third stage request the `http(s)` links, using a thread pool with a per-host limit and a SQLite cache of recent results.
+
 ## Usage
 
 ```
@@ -173,6 +181,8 @@ ignore = ["missing\\.html"]
 | `timeout` | number | Same as `--timeout`, in seconds |
 | `cache_ttl` | number | Same as `--cache-ttl`, in seconds |
 
+`--workers` is command-line only and has no config key.
+
 A flag given on the command line overrides the same key in the file. `--ignore REGEX` can be repeated, and its patterns are added to the `ignore` list from the file instead of replacing it:
 
 ```
@@ -190,3 +200,7 @@ linkrot needs Python 3.11 or newer because it reads `pyproject.toml` with the st
 - Markdown headings are found by line patterns, not a full CommonMark parser. Headings written as raw HTML (`<h2>`) are not anchors unless they carry an `id`, and indented code blocks are not recognised.
 - Links to non-HTML files (images, CSS, PDFs) are checked for existence only; a `#fragment` on them is not checked.
 - A link that escapes the scanned directory, or a path the filesystem rejects, is reported as a broken link.
+
+## License
+
+MIT; see `LICENSE`.
